@@ -1,4 +1,6 @@
-# Local Research Agent
+# FROG — Fast Research On-GPU
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 100% local research agent tuned for **Windows 11 + 8 GB VRAM (e.g. RTX 5060) + 32 GB RAM**.
 Zero cloud LLM APIs, zero paid search keys, zero LangChain bloat.
@@ -19,7 +21,7 @@ Prerequisites:
 2. **Ollama** ([ollama.com/download/windows](https://ollama.com/download/windows))
 3. **Docker Desktop** (optional, for the local SearXNG container; falls back to `ddgs` if not running)
 
-Then extract this folder and:
+Then clone (`git clone https://github.com/Pantelis23/FROG.git`) or extract this folder and:
 1. Double-click **`setup.bat`** (creates `.venv`, installs dependencies, enables Flash Attention + Q8 KV cache in Ollama, pulls `gemma4:e4b`, and starts SearXNG if Docker is running).
 2. Restart the Ollama tray icon once (so the Flash Attention / Q8 KV env vars take effect).
 3. Double-click **`start.bat`** — launches the server and opens `http://127.0.0.1:8000` (and prints your LAN URL for phone/tablet access).
