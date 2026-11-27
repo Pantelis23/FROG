@@ -1,0 +1,44 @@
+use_default_settings: true
+
+general:
+  instance_name: "Local Research Agent Search"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "local-research-agent-change-me-not-exposed"
+  limiter: false
+  image_proxy: false
+  public_instance: false
+
+engines:
+  - name: wikipedia
+    disabled: false
+  - name: arxiv
+    disabled: false
+  - name: semantic scholar
+    disabled: false
+  - name: crossref
+    disabled: false
+  - name: github
+    disabled: false
+  - name: stackoverflow
+    disabled: false
+  - name: duckduckgo
+    disabled: true
+  - name: google
+    disabled: true
+  - name: bing
+    disabled: true
+  - name: brave
+    disabled: true
+  - name: qwant
+    disabled: true
+  - name: startpage
+    disabled: true

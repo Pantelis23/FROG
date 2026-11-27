@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Local Research Agent</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #161922;
+      --panel-2: #1c202c;
+      --border: #262b3b;
+      --text: #e6e9f0;
+      --muted: #8b93a7;
+      --accent: #5b8cff;
+      --ok: #38c172;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    .menu-btn {
+      display: none;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 25;
+    }
+    .backdrop.open { display: block; }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .brand { font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .new-chat-btn {
+      width: 100%;
+      background: var(--accent);
+      border: 1px solid var(--accent);
+      color: #fff;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .new-chat-btn:hover { filter: brightness(1.08); }
+    .status-box, .ws-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .ws-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .ws-upload-btn {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .ws-upload-btn:hover { border-color: var(--accent); }
+    .ws-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .ws-file {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text);
+    }
+    .ws-file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ws-del {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0 4px;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .ws-del:hover { color: var(--err); }
+    .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.err { background: var(--err); }
+    .section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .report-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+    .report-item {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .report-item-body {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+    .report-item:hover, .report-item.active { background: var(--panel-2); border-color: var(--border); }
+    .report-item.active { border-color: var(--accent); }
+    .report-item-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .report-item-meta { font-size: 11px; color: var(--muted); }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-width: 0;
+      overflow: hidden;
+    }
+    header {
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .controls-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .custom-bar {
+      display: none;
+      gap: 14px;
+      align-items: center;
+      flex-wrap: wrap;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .custom-bar.visible { display: flex; }
+    .custom-field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .custom-field input[type="number"] {
+      width: 68px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 7px;
+      font-size: 12px;
+    }
+    input[type="text"] {
+      flex: 1;
+      min-width: 260px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 14px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    select, button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      padding: 9px 18px;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-width: 980px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .session-bar {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .session-bar.visible { display: flex; }
+    .trace {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 13px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .trace.visible { display: flex; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sources-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .src-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .src-card:hover { border-color: var(--accent); }
+    .src-link {
+      color: var(--text);
+      text-decoration: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .src-link:hover { color: var(--accent); }
+    .src-excerpt-btn {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-size: 10.5px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .src-excerpt-btn:hover { color: var(--text); border-color: var(--accent); }
+    .cite {
+      display: inline-block;
+      background: rgba(91, 140, 255, 0.16);
+      color: #8ab4ff !important;
+      border: 1px solid rgba(91, 140, 255, 0.35);
+      border-radius: 4px;
+      padding: 0 4px;
+      margin: 0 1px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-decoration: none;
+      vertical-align: baseline;
+      cursor: pointer;
+    }
+    .cite:hover { background: var(--accent); color: #fff !important; }
+    .modal-bg {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 740px;
+      width: 100%;
+      max-height: 82dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .modal-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      color: var(--text);
+    }
+    .modal-foot {
+      padding: 10px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+    .src-idx { color: var(--accent); font-weight: 700; margin-right: 4px; }
+    .thread {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .turn-q {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 11px 16px;
+      font-size: 14.5px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .report-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 24px;
+      line-height: 1.65;
+      font-size: 14.5px;
+      flex-shrink: 0;
+    }
+    .report-box h1, .report-box h2, .report-box h3 { margin-top: 1.1em; margin-bottom: 0.45em; }
+    .report-box h1:first-child, .report-box h2:first-child { margin-top: 0; }
+    .report-box h1 { font-size: 21px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .report-box h2 { font-size: 17.5px; }
+    .report-box h3 { font-size: 15px; color: #c7d2fe; }
+    .report-box p { margin: 0.55em 0; }
+    .report-box hr { border: 0; border-top: 1px solid var(--border); margin: 1.1em 0; }
+    .report-box table { border-collapse: collapse; width: 100%; margin: 0.8em 0; font-size: 13.5px; display: block; overflow-x: auto; }
+    .report-box th, .report-box td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
+    .report-box th { background: var(--panel-2); font-weight: 600; }
+    .report-box a { color: var(--accent); word-break: break-word; }
+    .report-box code {
+      background: var(--panel-2);
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 13px;
+      word-break: break-word;
+    }
+    .report-box pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      overflow-x: auto;
+    }
+    .report-box ul { padding-left: 20px; margin: 0.4em 0 0.7em; }
+    .report-box li { margin: 0.25em 0; }
+    .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
+
+    @media (max-width: 860px) {
+      body { grid-template-columns: 1fr; }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: min(84vw, 300px);
+        z-index: 30;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
+      }
+      aside.open { transform: translateX(0); }
+      .menu-btn { display: inline-flex; align-items: center; justify-content: center; }
+      header { padding: 10px 12px; gap: 8px; }
+      .controls-row { gap: 8px; }
+      input[type="text"] { min-width: 0; flex: 1 1 calc(100% - 52px); font-size: 15px; }
+      #modelSelect, #depthSelect { flex: 1 1 46%; min-width: 0; max-width: 100%; font-size: 12.5px; }
+      #runBtn { flex: 1 1 100%; }
+      .custom-bar { gap: 8px; }
+      .custom-field { flex: 1 1 45%; justify-content: space-between; }
+      .content { padding: 12px 12px 32px; gap: 12px; }
+      .report-box { padding: 14px 16px; font-size: 14px; }
+      .sources-grid { grid-template-columns: 1fr; }
+      .empty { padding: 36px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="backdrop" id="drawerBackdrop"></div>
+  <div class="modal-bg" id="srcModal">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="modal-title" id="srcModalTitle">Source</div>
+        <button class="ws-del" id="srcModalClose" type="button" style="font-size:18px">×</button>
+      </div>
+      <div class="modal-body" id="srcModalBody"></div>
+      <div class="modal-foot">
+        <span class="sub" id="srcModalMeta">Extracted text passed to the model</span>
+        <a id="srcModalLink" href="#" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Open original page ↗</a>
+      </div>
+    </div>
+  </div>
+  <aside id="sidebar">
+    <div>
+      <div class="brand">Local Research Agent</div>
+      <div class="sub">100% local LLM + SearXNG</div>
+    </div>
+    <button class="new-chat-btn" id="newChatBtn">+ New Research</button>
+
+    <div class="status-box" id="statusBox">
+      <div><span class="dot" id="ollamaDot"></span><span id="ollamaTxt">Ollama: checking...</span></div>
+      <div><span class="dot" id="searxDot"></span><span id="searxTxt">SearXNG: checking...</span></div>
+    </div>
+
+    <div class="ws-box">
+      <div class="ws-header">
+        <span class="sub" id="wsTxt">Files: 0</span>
+        <button class="ws-upload-btn" id="uploadBtn" type="button">+ Add Files</button>
+        <input type="file" id="fileInput" multiple accept=".pdf,.md,.txt,.csv,.json" style="display:none" />
+      </div>
+      <div class="ws-list" id="wsList"></div>
+    </div>
+
+    <div class="section-title">Research Sessions</div>
+    <div class="report-list" id="reportList"></div>
+  </aside>
+
+  <main>
+    <header>
+      <div class="controls-row">
+        <button class="menu-btn" id="menuBtn" type="button" aria-label="Menu">☰</button>
+        <input type="text" id="question" placeholder="Ask a research question..." />
+        <select id="modelSelect" title="Ollama model"></select>
+        <select id="depthSelect" title="Research depth">
+          <option value="fast">Fast (1 round, 4 src)</option>
+          <option value="standard" selected>Standard (2 rounds, 6 src)</option>
+          <option value="deep">Deep (2 rounds, 10 src)</option>
+          <option value="custom">Custom...</option>
+        </select>
+        <button class="primary" id="runBtn">Research</button>
+      </div>
+      <div class="custom-bar" id="customBar">
+        <label class="custom-field">
+          Queries/round (1–6):
+          <input type="number" id="cQueries" min="1" max="6" value="3" />
+        </label>
+        <label class="custom-field">
+          Max sources (1–15):
+          <input type="number" id="cSources" min="1" max="15" value="8" />
+        </label>
+        <label class="custom-field">
+          Rounds (1–3):
+          <input type="number" id="cRounds" min="1" max="3" value="2" />
+        </label>
+        <label class="custom-field">
+          Chars/source (1000–6000):
+          <input type="number" id="cChars" min="1000" max="6000" step="200" value="3800" />
+        </label>
+      </div>
+    </header>
+
+    <div class="content" id="scrollArea">
+      <div class="session-bar" id="sessionBar">
+        <span id="sessionMeta"></span>
+        <a id="downloadLink" href="#" style="color:var(--accent);text-decoration:none">Download .md</a>
+      </div>
+
+      <div class="trace" id="traceBox">
+        <div id="statusLine">Idle</div>
+        <div class="pill-row" id="queryPills"></div>
+        <div class="sources-grid" id="sourcesGrid"></div>
+      </div>
+
+      <div class="thread" id="threadBox">
+        <div class="report-box">
+          <div class="empty">
+            Start a new research thread above, or pick a saved session on the left to ask follow-up questions.<br/>
+            Use <strong>+ Add Files</strong> on the left to attach PDFs, Markdown, CSV, or text files.
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentSessionId = localStorage.getItem("ra_session_id") || null;
+    let currentSources = {};
+    let isRunning = false;
+
+    function setActiveSession(id) {
+      currentSessionId = id;
+      if (id) localStorage.setItem("ra_session_id", id);
+      else localStorage.removeItem("ra_session_id");
+    }
+
+    function esc(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function inlineMd(s) {
+      let out = s
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      // Turn inline [1] or [1, 2] citations into clickable source links
+      out = out.replace(/\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g, (match, nums) => {
+        return nums
+          .split(",")
+          .map((raw) => {
+            const idx = parseInt(raw.trim(), 10);
+            const src = currentSources[idx];
+            if (!src) return `[${idx}]`;
+            const tip = esc(`${src.title} — ${src.url}`);
+            if (src.origin === "local") {
+              return `<a class="cite" href="#" data-cite="${idx}" title="${tip}">[${idx}]</a>`;
+            }
+            return `<a class="cite" href="${esc(src.url)}" target="_blank" rel="noopener" title="${tip}">[${idx}]</a>`;
+          })
+          .join("");
+      });
+      return out;
+    }
+
+    function renderMarkdown(md) {
+      const lines = esc(md).split(/\r?\n/);
+      const out = [];
+      let i = 0;
+      while (i < lines.length) {
+        const line = lines[i];
+        if (line.trim().startsWith("```")) {
+          const code = [];
+          i++;
+          while (i < lines.length && !lines[i].trim().startsWith("```")) {
+            code.push(lines[i++]);
+          }
+          i++;
+          out.push(`<pre><code>${code.join("\n")}</code></pre>`);
+        } else if (/^\s*---+\s*$/.test(line)) {
+          out.push("<hr/>");
+          i++;
+        } else if (/^### /.test(line)) {
+          out.push(`<h3>${inlineMd(line.slice(4))}</h3>`);
+          i++;
+        } else if (/^## /.test(line)) {
+          out.push(`<h2>${inlineMd(line.slice(3))}</h2>`);
+          i++;
+        } else if (/^# /.test(line)) {
+          out.push(`<h1>${inlineMd(line.slice(2))}</h1>`);
+          i++;
+        } else if (line.trim().startsWith("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
+          const splitRow = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+          const headers = splitRow(line);
+          i += 2;
+          const rows = [];
+          while (i < lines.length && lines[i].trim().startsWith("|")) {
+            rows.push(splitRow(lines[i++]));
+          }
+          const thead = `<thead><tr>${headers.map((h) => `<th>${inlineMd(h)}</th>`).join("")}</tr></thead>`;
+          const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inlineMd(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+          out.push(`<table>${thead}${tbody}</table>`);
+        } else if (/^\s*[-*] /.test(line)) {
+          const items = [];
+          while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
+            items.push(`<li>${inlineMd(lines[i++].replace(/^\s*[-*] /, ""))}</li>`);
+          }
+          out.push(`<ul>${items.join("")}</ul>`);
+        } else if (line.trim() === "") {
+          i++;
+        } else {
+          const para = [];
+          do {
+            para.push(inlineMd(lines[i++]));
+          } while (
+            i < lines.length &&
+            lines[i].trim() !== "" &&
+            !/^(#{1,3} |\s*[-*] |\s*---+\s*$|\s*```|\s*\|)/.test(lines[i])
+          );
+          out.push(`<p>${para.join("<br/>")}</p>`);
+        }
+      }
+      return out.join("\n");
+    }
+
+    async function openSourceModal(idx) {
+      const src = currentSources[idx];
+      if (!src || !currentSessionId) return;
+      $("srcModalTitle").textContent = `[${src.index}] ${src.title}`;
+      $("srcModalBody").textContent = "Loading extracted excerpt...";
+      if (src.origin === "local") {
+        $("srcModalLink").style.display = "none";
+      } else {
+        $("srcModalLink").style.display = "inline";
+        $("srcModalLink").href = src.url;
+      }
+      $("srcModal").classList.add("open");
+      try {
+        const r = await fetch(`/api/sessions/${encodeURIComponent(currentSessionId)}/source/${idx}`);
+        if (r.ok) {
+          const full = await r.json();
+          $("srcModalBody").textContent = full.content || "(No extracted text stored)";
+        } else {
+          $("srcModalBody").textContent = "Source excerpt available once the current turn finishes saving.";
+        }
+      } catch (e) {
+        $("srcModalBody").textContent = `Could not load excerpt: ${e}`;
+      }
+    }
+
+    function renderSources(sources) {
+      currentSources = {};
+      $("sourcesGrid").innerHTML = "";
+      for (const s of sources) {
+        currentSources[s.index] = s;
+        const card = document.createElement("div");
+        card.className = "src-card";
+        const a = document.createElement("a");
+        a.className = "src-link";
+        if (s.origin === "local") {
+          a.href = "#";
+          a.onclick = (e) => { e.preventDefault(); openSourceModal(s.index); };
+        } else {
+          a.href = s.url;
+          a.target = "_blank";
+          a.rel = "noopener";
+        }
+        a.title = `${s.title}\n${s.url}`;
+        a.innerHTML = `<span class="src-idx">[${s.index}]</span>${esc(s.title)}`;
+        const btn = document.createElement("button");
+        btn.className = "src-excerpt-btn";
+        btn.type = "button";
+        btn.textContent = "excerpt";
+        btn.title = "Inspect exact text the agent read";
+        btn.onclick = () => openSourceModal(s.index);
+        card.appendChild(a);
+        card.appendChild(btn);
+        $("sourcesGrid").appendChild(card);
+      }
+    }
+
+    function renderWorkspaceFiles(files) {
+      $("wsTxt").textContent = `Workspace files: ${files.length}`;
+      const list = $("wsList");
+      list.innerHTML = "";
+      for (const f of files) {
+        const row = document.createElement("div");
+        row.className = "ws-file";
+        const name = document.createElement("span");
+        name.className = "ws-file-name";
+        name.title = `${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+        name.textContent = f.name;
+        const del = document.createElement("button");
+        del.className = "ws-del";
+        del.title = "Remove file";
+        del.textContent = "×";
+        del.onclick = async () => {
+          const r = await fetch(`/api/workspace/${encodeURIComponent(f.name)}`, { method: "DELETE" });
+          if (r.ok) {
+            const d = await r.json();
+            renderWorkspaceFiles(d.workspace_files);
+          }
+        };
+        row.appendChild(name);
+        row.appendChild(del);
+        list.appendChild(row);
+      }
+    }
+
+    function updateInputPlaceholder() {
+      $("question").placeholder = currentSessionId
+        ? "Ask a follow-up question in this research thread..."
+        : "Ask a research question...";
+      $("runBtn").textContent = currentSessionId ? "Ask Follow-up" : "Research";
+    }
+
+    function resetNewChat() {
+      if (isRunning) return;
+      setActiveSession(null);
+      currentSources = {};
+      localStorage.removeItem("ra_active_job");
+      $("traceBox").classList.remove("visible");
+      $("sessionBar").classList.remove("visible");
+      $("queryPills").innerHTML = "";
+      $("sourcesGrid").innerHTML = "";
+      $("threadBox").innerHTML = `
+        <div class="report-box">
+          <div class="empty">
+            Start a new research thread above, or pick a saved session on the left to ask follow-up questions.<br/>
+            Use <strong>+ Add Files</strong> on the left to attach PDFs, Markdown, CSV, or text files.
+          </div>
+        </div>`;
+      updateInputPlaceholder();
+      loadSessions();
+      $("question").focus();
+    }
+
+    async function loadHealth() {
+      const r = await fetch("/api/health");
+      const h = await r.json();
+      $("ollamaDot").className = "dot " + (h.ollama.ok ? "ok" : "err");
+      $("ollamaTxt").textContent = h.ollama.ok
+        ? `Ollama: online (${h.ollama.models.length} models)`
+        : "Ollama: offline";
+      $("searxDot").className = "dot " + (h.searxng.ok ? "ok" : "warn");
+      $("searxTxt").textContent = h.searxng.ok
+        ? "SearXNG: online (Docker)"
+        : "SearXNG: offline (ddgs fallback)";
+      renderWorkspaceFiles(h.workspace_files || []);
+
+      const sel = $("modelSelect");
+      sel.innerHTML = "";
+      const profiles = h.profiles || [];
+      if (profiles.length) {
+        const savedProf = localStorage.getItem("ra_profile_id");
+        for (const p of profiles) {
+          const opt = document.createElement("option");
+          opt.value = p.id;
+          opt.textContent = p.label;
+          opt.title = `Ollama tag: ${p.model} · num_ctx: ${p.num_ctx} · evidence cap: ${p.max_evidence_chars} chars`;
+          if (savedProf && p.id === savedProf) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        $("ollamaTxt").textContent = `Ollama: ${profiles.length} profile(s) ready`;
+      } else {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "No 8GB profile installed (run: ollama pull gemma4:e4b)";
+        sel.appendChild(opt);
+        $("ollamaDot").className = "dot warn";
+        $("ollamaTxt").textContent = h.ollama.ok ? "Ollama: no profiled model" : "Ollama: offline";
+      }
+    }
+
+    async function openSession(sessionId) {
+      if (isRunning) return;
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
+      if (!res.ok) {
+        setActiveSession(null);
+        return;
+      }
+      const s = await res.json();
+      setActiveSession(s.id);
+      if ((s.sources || []).length) {
+        $("traceBox").classList.add("visible");
+        $("statusLine").textContent = `Loaded session (${s.turns.length} turn(s), ${s.sources.length} source(s))`;
+        $("queryPills").innerHTML = "";
+        renderSources(s.sources);
+      } else {
+        currentSources = {};
+        $("traceBox").classList.remove("visible");
+      }
+      $("threadBox").innerHTML = "";
+      for (const t of s.turns || []) {
+        const qDiv = document.createElement("div");
+        qDiv.className = "turn-q";
+        qDiv.textContent = t.question;
+        const aDiv = document.createElement("div");
+        aDiv.className = "report-box";
+        aDiv.innerHTML = renderMarkdown(t.answer || "");
+        $("threadBox").appendChild(qDiv);
+        $("threadBox").appendChild(aDiv);
+      }
+      $("sessionBar").classList.add("visible");
+      $("sessionMeta").textContent = `Session: ${s.id} · ${s.model || ""}`;
+      $("downloadLink").href = `/api/sessions/${encodeURIComponent(s.id)}/download`;
+      updateInputPlaceholder();
+      loadSessions();
+    }
+
+    async function loadSessions() {
+      const r = await fetch("/api/sessions");
+      const list = await r.json();
+      const el = $("reportList");
+      el.innerHTML = "";
+      for (const item of list) {
+        const row = document.createElement("div");
+        row.className = "report-item" + (item.id === currentSessionId ? " active" : "");
+        row.title = item.title;
+        row.onclick = () => { closeDrawer(); openSession(item.id); };
+
+        const body = document.createElement("div");
+        body.className = "report-item-body";
+        body.innerHTML = `<div class="report-item-title">${esc(item.title)}</div>` +
+          `<div class="report-item-meta">${item.turns} turn(s) · ${item.sources} src</div>`;
+
+        const del = document.createElement("button");
+        del.className = "ws-del";
+        del.type = "button";
+        del.title = "Delete session";
+        del.textContent = "×";
+        del.onclick = async (e) => {
+          e.stopPropagation();
+          if (isRunning && item.id === currentSessionId) return;
+          const dr = await fetch(`/api/sessions/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+          if (dr.ok) {
+            if (item.id === currentSessionId) resetNewChat();
+            else loadSessions();
+          }
+        };
+
+        row.appendChild(body);
+        row.appendChild(del);
+        el.appendChild(row);
+      }
+    }
+
+    function getCustomPayload() {
+      if ($("depthSelect").value !== "custom") return null;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, parseInt(v, 10) || lo));
+      return {
+        queries: clamp($("cQueries").value, 1, 6),
+        max_sources: clamp($("cSources").value, 1, 15),
+        rounds: clamp($("cRounds").value, 1, 3),
+        chars_per_source: clamp($("cChars").value, 1000, 6000),
+      };
+    }
+
+    async function attachToJob(jobId, questionText) {
+      isRunning = true;
+      $("runBtn").disabled = true;
+      $("newChatBtn").disabled = true;
+
+      if (!currentSessionId) {
+        $("threadBox").innerHTML = "";
+      }
+      const qDiv = document.createElement("div");
+      qDiv.className = "turn-q";
+      qDiv.textContent = questionText;
+      const aDiv = document.createElement("div");
+      aDiv.className = "report-box";
+      aDiv.innerHTML = '<div class="sub">Researching...</div>';
+      $("threadBox").appendChild(qDiv);
+      $("threadBox").appendChild(aDiv);
+
+      $("traceBox").classList.add("visible");
+      $("statusLine").textContent = "Connecting to research job...";
+      $("queryPills").innerHTML = "";
+
+      let turnMarkdown = "";
+      let renderTimer = null;
+      const flushRender = () => {
+        renderTimer = null;
+        aDiv.innerHTML = renderMarkdown(turnMarkdown);
+      };
+      const scheduleRender = () => {
+        if (!renderTimer) renderTimer = setTimeout(flushRender, 60);
+      };
+      try {
+        const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/stream`);
+        if (!resp.ok) {
+          localStorage.removeItem("ra_active_job");
+          if (currentSessionId) await openSession(currentSessionId);
+          return;
+        }
+        const reader = resp.body.getReader();
+        const dec = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += dec.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop();
+          for (const part of parts) {
+            if (!part.startsWith("data: ")) continue;
+            const ev = JSON.parse(part.slice(6));
+            if (ev.type === "session") {
+              setActiveSession(ev.session_id);
+              $("sessionBar").classList.add("visible");
+              $("sessionMeta").textContent = `Session: ${ev.session_id}`;
+              $("downloadLink").href = `/api/sessions/${encodeURIComponent(ev.session_id)}/download`;
+              updateInputPlaceholder();
+            } else if (ev.type === "status") {
+              $("statusLine").textContent = ev.message;
+            } else if (ev.type === "queries") {
+              for (const qr of ev.queries) {
+                const span = document.createElement("span");
+                span.className = "pill";
+                span.textContent = `R${ev.round}: ${qr}`;
+                $("queryPills").appendChild(span);
+              }
+            } else if (ev.type === "sources") {
+              renderSources(ev.sources);
+            } else if (ev.type === "token") {
+              turnMarkdown += ev.text;
+              scheduleRender();
+            } else if (ev.type === "done") {
+              if (renderTimer) clearTimeout(renderTimer);
+              flushRender();
+              localStorage.removeItem("ra_active_job");
+              $("statusLine").textContent = "Complete.";
+              loadSessions();
+            } else if (ev.type === "error") {
+              if (renderTimer) clearTimeout(renderTimer);
+              localStorage.removeItem("ra_active_job");
+              $("statusLine").textContent = `Error: ${ev.message}`;
+              aDiv.innerHTML = `<div class="sub">Error: ${esc(ev.message)}</div>`;
+            }
+          }
+        }
+      } catch (e) {
+        $("statusLine").textContent = `Connection interrupted (job still running on server): ${e}`;
+      } finally {
+        if (renderTimer) clearTimeout(renderTimer);
+        if (turnMarkdown) flushRender();
+        isRunning = false;
+        $("runBtn").disabled = false;
+        $("newChatBtn").disabled = false;
+        $("question").focus();
+      }
+    }
+
+    async function startResearch() {
+      const q = $("question").value.trim();
+      if (!q || isRunning) return;
+      $("question").value = "";
+
+      const profileId = $("modelSelect").value;
+      if (!profileId) {
+        $("traceBox").classList.add("visible");
+        $("statusLine").textContent = "No supported 8 GB model profile installed in Ollama. Run: ollama pull gemma4:e4b";
+        return;
+      }
+      localStorage.setItem("ra_profile_id", profileId);
+
+      const res = await fetch("/api/research/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: q,
+          depth: $("depthSelect").value,
+          custom: getCustomPayload(),
+          profile_id: profileId,
+          include_workspace: true,
+          session_id: currentSessionId,
+        }),
+      });
+      if (!res.ok) {
+        $("traceBox").classList.add("visible");
+        $("statusLine").textContent = `Failed to start job: HTTP ${res.status}`;
+        return;
+      }
+      const { job_id } = await res.json();
+      localStorage.setItem("ra_active_job", JSON.stringify({ job_id, question: q }));
+      await attachToJob(job_id, q);
+    }
+
+    $("uploadBtn").onclick = () => $("fileInput").click();
+    $("fileInput").addEventListener("change", async (e) => {
+      const files = e.target.files;
+      if (!files || !files.length) return;
+      const fd = new FormData();
+      for (const f of files) fd.append("files", f);
+      $("uploadBtn").disabled = true;
+      $("uploadBtn").textContent = "Uploading...";
+      try {
+        const r = await fetch("/api/workspace/upload", { method: "POST", body: fd });
+        const d = await r.json();
+        if (r.ok) renderWorkspaceFiles(d.workspace_files);
+        else alert(d.detail || "Upload failed");
+      } finally {
+        $("uploadBtn").disabled = false;
+        $("uploadBtn").textContent = "+ Add Files";
+        e.target.value = "";
+      }
+    });
+
+    function closeDrawer() {
+      $("sidebar").classList.remove("open");
+      $("drawerBackdrop").classList.remove("open");
+    }
+    $("menuBtn").onclick = () => {
+      $("sidebar").classList.toggle("open");
+      $("drawerBackdrop").classList.toggle("open");
+    };
+    $("drawerBackdrop").onclick = closeDrawer;
+
+    $("srcModalClose").onclick = () => $("srcModal").classList.remove("open");
+    $("srcModal").onclick = (e) => {
+      if (e.target === $("srcModal")) $("srcModal").classList.remove("open");
+    };
+    $("threadBox").addEventListener("click", (e) => {
+      const el = e.target.closest("a[data-cite]");
+      if (el) {
+        e.preventDefault();
+        openSourceModal(parseInt(el.dataset.cite, 10));
+      }
+    });
+
+    $("depthSelect").addEventListener("change", () => {
+      $("customBar").classList.toggle("visible", $("depthSelect").value === "custom");
+    });
+    $("newChatBtn").onclick = () => { closeDrawer(); resetNewChat(); };
+    $("runBtn").onclick = startResearch;
+    $("question").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") startResearch();
+    });
+
+    (async () => {
+      await loadHealth();
+      await loadSessions();
+      const savedJob = localStorage.getItem("ra_active_job");
+      if (currentSessionId) {
+        await openSession(currentSessionId);
+      }
+      if (savedJob) {
+        try {
+          const { job_id, question } = JSON.parse(savedJob);
+          await attachToJob(job_id, question);
+        } catch {
+          localStorage.removeItem("ra_active_job");
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
