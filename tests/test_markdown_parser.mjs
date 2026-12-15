@@ -159,11 +159,21 @@ test("nested unordered lists and ordered lists with indented $$ math", () => {
     "2.  Second:",
     "    $$x = y + 1$$",
     "    where $y > 0$.",
+    "3.  Critical line:",
+    "    \\[",
+    "    \\operatorname{Re}(s)=\\tfrac12,",
+    "    \\]",
+    "    and zeta:",
+    "    \\[",
+    "    \\zeta(s)=\\sum_{n=1}^{\\infty} n^{-s}\\; .",
+    "    \\]",
   ].join("\n");
   const out = renderMarkdown(md);
   assert(out.includes("<ul><li><strong>Top</strong><ul><li>Sub A<ul><li>Sub Sub</li></ul></li></ul></li></ul>"), out);
   assert(out.includes("<ol><li>First</li><li>Second:<div class=\"math-block\">"), out);
   assert(out.includes("where <span class=\"math-inline\">"), out);
+  assert(out.includes('class="math-frac"') && out.includes("ζ") && out.includes("∞"), out);
+  assert(!out.includes("\\operatorname") && !out.includes("\\tfrac") && !out.includes("\\zeta"), out);
 });
 
 // 11. Tables with escaped pipes, code pipes, math pipes, and alignment
@@ -237,6 +247,62 @@ test("randomized fuzzing (500 nasty inputs) terminates fast with zero XSS or pla
   }
   const elapsed = Date.now() - t0;
   assert(elapsed < 2000, `Fuzz too slow: ${elapsed}ms`);
+});
+
+// 15. LaTeX matrices, cases, and aligned environments
+test("LaTeX pmatrix, bmatrix, cases, and aligned environments", () => {
+  const md = [
+    "$$\\begin{bmatrix} 1 & 2 \\\\ 3 & \\frac{4}{5} \\end{bmatrix}$$",
+    "$$\\begin{aligned} a &= b + c \\\\ d &= e^2 \\end{aligned}$$",
+    "$$f(x) = \\begin{cases} 1 & x > 0 \\\\ 0 & x \\le 0 \\end{cases}$$",
+  ].join("\n\n");
+  const out = renderMarkdown(md);
+  assert(out.includes('class="math-matrix"'), out);
+  assert(out.includes('class="math-aligned"') || out.includes("math-matrix math-aligned"), out);
+  assert(out.includes("math-cases"), out);
+  assert(out.includes('class="math-delim">[</span>'), out);
+  assert(out.includes('class="math-frac"'), out);
+  assert(out.includes("≤"), out);
+});
+
+// 16. <think>...</think> collapsible blocks (closed + streaming unclosed)
+test("think blocks: closed collapses, unclosed stays open while streaming", () => {
+  const closed = renderMarkdown("<think>\nStep 1: check $r^n$.\n</think>\nFinal answer.");
+  assert(closed.includes('<details class="think-box"><summary>Thought process</summary>'), closed);
+  assert(closed.includes('class="math-inline"'), closed);
+  assert(closed.includes("<p>Final answer.</p>"), closed);
+
+  const open = renderMarkdown("<think>\nStill reasoning...");
+  assert(open.includes('<details class="think-box" open><summary>Thinking…</summary>'), open);
+});
+
+// 17. Code block copy button + SVG sanitization + Mermaid SVG rendering
+test("code block copy buttons, sanitized SVG, and zero-CDN Mermaid diagrams", () => {
+  const py = renderMarkdown("```python\nx = 1\n```");
+  assert(py.includes('class="code-wrap"') && py.includes('class="copy-btn"') && py.includes("python"), py);
+
+  const svg = renderMarkdown('```svg\n<svg viewBox="0 0 100 50"><script>alert(1)</script><rect width="100" height="50" onclick="evil()"/></svg>\n```');
+  assert(svg.includes('class="diagram-wrap"'), svg);
+  assert(svg.includes('class="diag-toggle-btn"'), svg);
+  const stage = svg.slice(svg.indexOf('class="diagram-stage"'), svg.indexOf('class="diagram-src"'));
+  assert(!stage.includes("<script>") && !stage.includes("onclick"), `Unsanitized SVG stage: ${stage}`);
+
+  const fc = renderMarkdown("```mermaid\nflowchart LR\n  A[Start] --> B{Check}\n  B -->|yes| C([Done])\n  %% desc: A = Entry point of the pipeline\n  %% desc: B = Validates conditions\n```");
+  assert(fc.includes('class="diagram-wrap"') && fc.includes('class="mfc-svg"') && fc.includes("<polygon "), fc);
+  assert(fc.includes('data-desc="Entry point of the pipeline"'), fc);
+  assert(fc.includes('data-diag-act="reset"'), fc);
+  assert(fc.includes('class="diagram-info"'), fc);
+
+  const seq = renderMarkdown("```mermaid\nsequenceDiagram\n  User->>FROG: Ask\n  FROG-->>User: Cited Answer\n```");
+  assert(seq.includes('class="diagram-wrap"') && seq.includes("Cited Answer"), seq);
+
+  const pie = renderMarkdown('```mermaid\npie title Share\n  "A" : 60\n  "B" : 40\n```');
+  assert(pie.includes('class="diagram-wrap"') && pie.includes("60.0%"), pie);
+
+  // Phantom bare ghost nodes (like lfm2.5:8b emitting stray "X --> N" / "R --> N") are pruned
+  const ghostFc = renderMarkdown("```mermaid\nflowchart TD\n  A[Source] --> B[IR]\n  B --> C[Binary]\n  X --> C\n  R --> C\n```");
+  assert(!ghostFc.includes('data-nid="X"') && !ghostFc.includes('data-nid="R"'), `Ghost nodes not pruned: ${ghostFc}`);
+  assert(ghostFc.includes('data-nid="A"') && ghostFc.includes('data-nid="C"'), ghostFc);
 });
 
 if (!process.exitCode) {

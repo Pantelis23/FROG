@@ -22,7 +22,7 @@ class Settings:
     workspace_dir: Path = ROOT_DIR / "workspace"
     cache_dir: Path = ROOT_DIR / ".cache"
 
-    # Strict budgets to stay fast inside 8 GB VRAM (16k ctx)
+    # Default budgets (scaled up by 12/16/24 GB profiles)
     fetch_timeout_s: float = 12.0
     max_chars_per_source: int = 5000
     max_total_evidence_chars: int = 24000
@@ -32,9 +32,10 @@ DEPTH_PROFILES: dict[str, dict[str, int]] = {
     "fast": {"queries": 2, "results_per_query": 5, "max_sources": 4, "rounds": 1, "chars_per_source": 4500},
     "standard": {"queries": 3, "results_per_query": 6, "max_sources": 6, "rounds": 2, "chars_per_source": 5000},
     "deep": {"queries": 4, "results_per_query": 8, "max_sources": 10, "rounds": 2, "chars_per_source": 5000},
+    "max": {"queries": 6, "results_per_query": 10, "max_sources": 15, "rounds": 3, "chars_per_source": 6000},
 }
 
-# Hard upper/lower bounds for Custom depth (protects 8 GB VRAM KV cache & local SearXNG)
+# Hard upper/lower bounds for Custom depth
 CUSTOM_LIMITS: dict[str, tuple[int, int]] = {
     "queries": (1, 6),
     "max_sources": (1, 15),
@@ -42,109 +43,358 @@ CUSTOM_LIMITS: dict[str, tuple[int, int]] = {
     "chars_per_source": (1000, 6000),
 }
 
+VRAM_TIERS: tuple[int, ...] = (8, 12, 16, 24)
 
-# Curated 8 GB VRAM-safe model profiles (Windows 11 ~7.4 GB usable after DWM).
+OUTPUT_MODES: dict[str, dict[str, str]] = {
+    "report": {
+        "label": "Report (Standard)",
+        "instruction": (
+            "Organize with a short Executive Summary, clear section headings, and key takeaways."
+        ),
+    },
+    "graph": {
+        "label": "Graph & Diagram (SVG / Mermaid / ASCII)",
+        "instruction": (
+            "Present the answer visually first: include at least one clean, interactive diagram using a fenced "
+            "```mermaid block (flowchart TD/LR, sequenceDiagram, or pie — keep it focused at 6-12 nodes max with "
+            "short 2-4 word labels, grouping items instead of putting 10+ sibling leaves in one flat row). "
+            "For every flowchart node ID, add a Mermaid description comment line inside the block using the exact "
+            "format `%% desc: NodeID = concise 1-sentence description [n]` so clicking any node in the UI shows its "
+            "explanation. You may also use a self-contained fenced ```svg block or ASCII diagram where appropriate. "
+            "Follow the diagram with concise, cited bullet explanations."
+        ),
+    },
+    "table": {
+        "label": "Comparison Table",
+        "instruction": (
+            "Structure the answer as ONE clean, consolidated Markdown comparison table (plus at most one compact "
+            "Pros/Cons table if helpful) with inline [n] citations inside cells, followed by a brief 3-bullet verdict. "
+            "Strict table rules: (1) check ALL provided sources before marking a cell missing — never mark a value missing "
+            "in one row if another source or section gives it; (2) use a plain `—` (never verbose 'Not specified in source') "
+            "only when genuinely absent from every source, and omit rows where most columns are missing; (3) never repeat "
+            "the same attribute across multiple tables; (4) every row must have the exact same number of `|` columns as the header."
+        ),
+    },
+    "brief": {
+        "label": "Concise / TL;DR",
+        "instruction": (
+            "Give a tight, high-signal answer: 1-sentence direct answer followed by 4-7 terse bullet points "
+            "with exact facts, numbers, and inline [n] citations. Zero filler or boilerplate."
+        ),
+    },
+    "deep_math": {
+        "label": "Math & Technical Spec",
+        "instruction": (
+            "Present formal definitions, step-by-step derivations, complexity/bounds, and edge cases. "
+            "Use LaTeX math ($...$ inline, $$...$$ display, \\begin{aligned} / \\begin{bmatrix} where helpful) "
+            "and cite every empirical claim or definition inline with [n]."
+        ),
+    },
+}
+
+
+# Curated VRAM-tiered model profiles (8 GB, 12 GB, 16 GB, 24 GB).
 # Only profiles whose model is actually installed in Ollama are shown in the UI.
-# BF16/FP16 tags are explicitly excluded so a 16 GB checkpoint is never auto-picked.
+# BF16/FP16 tags are excluded unless a profile sets allow_fp16=True (24 GB tier).
 MODEL_PROFILES: list[dict] = [
+    # ---- 8 GB VRAM tier (≤ ~7.4 GB usable) ----
     {
-        "id": "gemma4-e4b",
+        "id": "8gb-gemma4-e4b",
+        "vram_gb": 8,
         "label": "Gemma 4 E4B — Balanced RAG (16k ctx)",
         "match_prefixes": ("gemma4:e4b",),
         "num_ctx": 16384,
         "max_evidence_chars": 24000,
     },
     {
-        "id": "qwen3.5-9b",
+        "id": "8gb-qwen3.5-9b",
+        "vram_gb": 8,
         "label": "Qwen 3.5 9B — Max Reasoning (10k ctx)",
         "match_prefixes": ("qwen3.5:9b",),
         "num_ctx": 10240,
         "max_evidence_chars": 16000,
+        "think": True,
     },
     {
-        "id": "ministral-3-8b",
+        "id": "8gb-qwen3-vl-4b-think",
+        "vram_gb": 8,
+        "label": "Qwen3-VL 4B Thinking Q8 — Deep Reasoning (16k ctx)",
+        "match_prefixes": ("qwen3-vl:4b-thinking-q8_0", "qwen3-vl:4b-thinking"),
+        "num_ctx": 16384,
+        "max_evidence_chars": 22000,
+        "think": True,
+    },
+    {
+        "id": "8gb-qwen3-vl-4b",
+        "vram_gb": 8,
+        "label": "Qwen3-VL 4B Instruct Q8 — Fast Crisp (16k ctx)",
+        "match_prefixes": ("qwen3-vl:4b-instruct-q8_0", "qwen3-vl:4b-instruct"),
+        "num_ctx": 16384,
+        "max_evidence_chars": 22000,
+    },
+    {
+        "id": "8gb-lfm2.5-8b",
+        "vram_gb": 8,
+        "label": "LFM 2.5 8B MoE — Ultra Fast (16k ctx)",
+        "match_prefixes": ("lfm2.5:8b", "lfm2.5:8b-a1b-q4_K_M"),
+        "num_ctx": 16384,
+        "max_evidence_chars": 22000,
+    },
+    {
+        "id": "8gb-ministral-8b",
+        "vram_gb": 8,
         "label": "Ministral 3 8B — Fast Dense (16k ctx)",
         "match_prefixes": ("ministral-3:8b", "ministral:8b"),
         "num_ctx": 16384,
         "max_evidence_chars": 24000,
     },
     {
-        "id": "qwen3.5-4b",
+        "id": "8gb-qwen3.5-4b",
+        "vram_gb": 8,
         "label": "Qwen 3.5 4B — Long Context (24k ctx)",
         "match_prefixes": ("qwen3.5:4b",),
         "num_ctx": 24576,
         "max_evidence_chars": 30000,
     },
     {
-        "id": "lfm2.5-8b",
-        "label": "LFM 2.5 8B MoE — Ultra Fast (16k ctx)",
-        "match_prefixes": ("lfm2.5:8b",),
-        "num_ctx": 16384,
-        "max_evidence_chars": 22000,
-    },
-    {
-        "id": "gemma4-e2b",
-        "label": "Gemma 4 E2B — Compact (16k ctx)",
-        "match_prefixes": ("gemma4:e2b",),
-        "num_ctx": 16384,
-        "max_evidence_chars": 22000,
-    },
-    {
-        "id": "qwen3-8b",
-        "label": "Qwen 3 8B — Legacy Balanced (16k ctx)",
-        "match_prefixes": ("qwen3:8b",),
-        "num_ctx": 16384,
-        "max_evidence_chars": 22000,
-    },
-    {
-        "id": "llama3.1-8b",
-        "label": "Llama 3.1 8B — Stable Classic (12k ctx)",
-        "match_prefixes": ("llama3.1:8b",),
+        "id": "8gb-llama3.1-8b",
+        "vram_gb": 8,
+        "label": "Llama 3.1 8B Q4 — Stable Classic (12k ctx)",
+        "match_prefixes": ("llama3.1:8b-instruct-q4_0", "llama3.1:8b"),
         "num_ctx": 12288,
         "max_evidence_chars": 18000,
     },
     {
-        "id": "mistral-7b",
-        "label": "Mistral 7B — Classic (12k ctx)",
+        "id": "8gb-mistral-7b",
+        "vram_gb": 8,
+        "label": "Mistral 7B Q4 — Classic (12k ctx)",
         "match_prefixes": ("mistral:7b",),
+        "exact_only": True,
         "num_ctx": 12288,
         "max_evidence_chars": 18000,
+    },
+    {
+        "id": "8gb-llama3.2-3b-q8",
+        "vram_gb": 8,
+        "label": "Llama 3.2 3B Q8 — Lightweight (16k ctx)",
+        "match_prefixes": ("llama3.2:3b-instruct-q8_0", "llama3.2:3b"),
+        "num_ctx": 16384,
+        "max_evidence_chars": 20000,
+    },
+    {
+        "id": "8gb-phi3-mini",
+        "vram_gb": 8,
+        "label": "Phi-3 Mini — Compact (12k ctx)",
+        "match_prefixes": ("phi3:mini",),
+        "num_ctx": 12288,
+        "max_evidence_chars": 16000,
+    },
+    {
+        "id": "8gb-gemma2-2b",
+        "vram_gb": 8,
+        "label": "Gemma 2 2B Q8 — Ultra-Light (8k ctx)",
+        "match_prefixes": ("gemma2:2b-instruct-q8_0", "gemma2:2b"),
+        "num_ctx": 8192,
+        "max_evidence_chars": 12000,
+    },
+    {
+        "id": "8gb-gemma3-1b",
+        "vram_gb": 8,
+        "label": "Gemma 3 1B Q8 — Instant (12k ctx)",
+        "match_prefixes": ("gemma3:1b-it-q8_0", "gemma3:1b"),
+        "num_ctx": 12288,
+        "max_evidence_chars": 14000,
+    },
+    {
+        "id": "8gb-llama3.2-1b",
+        "vram_gb": 8,
+        "label": "Llama 3.2 1B Q8 — Instant (12k ctx)",
+        "match_prefixes": ("llama3.2:1b-instruct-q8_0", "llama3.2:1b"),
+        "num_ctx": 12288,
+        "max_evidence_chars": 14000,
+    },
+    # ---- 12 GB VRAM tier ----
+    {
+        "id": "12gb-gemma4-e2b-q8",
+        "vram_gb": 12,
+        "label": "Gemma 4 E2B Q8 — High-Precision Compact (24k ctx)",
+        "match_prefixes": ("gemma4:e2b-it-q8_0", "gemma4:e2b"),
+        "num_ctx": 24576,
+        "max_evidence_chars": 32000,
+    },
+    {
+        "id": "12gb-mistral-7b-q8",
+        "vram_gb": 12,
+        "label": "Mistral 7B Instruct Q8 — High Precision (24k ctx)",
+        "match_prefixes": ("mistral:7b-instruct-q8_0",),
+        "num_ctx": 24576,
+        "max_evidence_chars": 32000,
+    },
+    {
+        "id": "12gb-qwen3-vl-4b-think",
+        "vram_gb": 12,
+        "label": "Qwen3-VL 4B Thinking Q8 — Long Context (32k ctx)",
+        "match_prefixes": ("qwen3-vl:4b-thinking-q8_0", "qwen3-vl:4b-thinking"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 38000,
+        "think": True,
+    },
+    {
+        "id": "12gb-lfm2.5-8b",
+        "vram_gb": 12,
+        "label": "LFM 2.5 8B MoE — Long Context (32k ctx)",
+        "match_prefixes": ("lfm2.5:8b", "lfm2.5:8b-a1b-q4_K_M"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 38000,
+    },
+    {
+        "id": "12gb-qwen3.5-9b",
+        "vram_gb": 12,
+        "label": "Qwen 3.5 9B — Extended Reasoning (24k ctx)",
+        "match_prefixes": ("qwen3.5:9b",),
+        "num_ctx": 24576,
+        "max_evidence_chars": 32000,
+        "think": True,
+    },
+    {
+        "id": "12gb-qwen3-14b",
+        "vram_gb": 12,
+        "label": "Qwen 3 14B Q4 — Strong Synthesis (16k ctx)",
+        "match_prefixes": ("qwen3:14b", "qwen2.5:14b"),
+        "num_ctx": 16384,
+        "max_evidence_chars": 26000,
+        "think": True,
+    },
+    # ---- 16 GB VRAM tier ----
+    {
+        "id": "16gb-gpt-oss-20b",
+        "vram_gb": 16,
+        "label": "GPT-OSS 20B — Deep Thinking (24k ctx)",
+        "match_prefixes": ("gpt-oss:20b",),
+        "num_ctx": 24576,
+        "max_evidence_chars": 36000,
+        "think": True,
+    },
+    {
+        "id": "16gb-gemma4-e2b-q8",
+        "vram_gb": 16,
+        "label": "Gemma 4 E2B Q8 — Max Context (32k ctx)",
+        "match_prefixes": ("gemma4:e2b-it-q8_0",),
+        "num_ctx": 32768,
+        "max_evidence_chars": 42000,
+    },
+    {
+        "id": "16gb-mistral-7b-q8",
+        "vram_gb": 16,
+        "label": "Mistral 7B Q8 — Max Context (32k ctx)",
+        "match_prefixes": ("mistral:7b-instruct-q8_0",),
+        "num_ctx": 32768,
+        "max_evidence_chars": 42000,
+    },
+    {
+        "id": "16gb-qwen3-14b",
+        "vram_gb": 16,
+        "label": "Qwen 3 14B — Long Context (32k ctx)",
+        "match_prefixes": ("qwen3:14b", "qwen2.5:14b"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 42000,
+        "think": True,
+    },
+    {
+        "id": "16gb-qwen3-30b-a3b",
+        "vram_gb": 16,
+        "label": "Qwen 3 30B-A3B MoE — Fast Flagship (24k ctx)",
+        "match_prefixes": ("qwen3:30b-a3b", "qwen3:30b"),
+        "num_ctx": 24576,
+        "max_evidence_chars": 36000,
+        "think": True,
+    },
+    # ---- 24 GB VRAM tier ----
+    {
+        "id": "24gb-gpt-oss-20b",
+        "vram_gb": 24,
+        "label": "GPT-OSS 20B — Ultra-Long Thinking (48k ctx)",
+        "match_prefixes": ("gpt-oss:20b",),
+        "num_ctx": 49152,
+        "max_evidence_chars": 56000,
+        "think": True,
+    },
+    {
+        "id": "24gb-lfm2.5-8b-bf16",
+        "vram_gb": 24,
+        "label": "LFM 2.5 8B BF16 — Unquantized (32k ctx)",
+        "match_prefixes": ("lfm2.5:8b-a1b-bf16",),
+        "allow_fp16": True,
+        "num_ctx": 32768,
+        "max_evidence_chars": 48000,
+    },
+    {
+        "id": "24gb-qwen3-32b",
+        "vram_gb": 24,
+        "label": "Qwen 3 32B — Heavyweight Reasoning (32k ctx)",
+        "match_prefixes": ("qwen3:32b", "qwen2.5:32b"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 48000,
+        "think": True,
+    },
+    {
+        "id": "24gb-qwen3-30b-a3b",
+        "vram_gb": 24,
+        "label": "Qwen 3 30B-A3B MoE — Max Context (64k ctx)",
+        "match_prefixes": ("qwen3:30b-a3b", "qwen3:30b"),
+        "num_ctx": 65536,
+        "max_evidence_chars": 64000,
+        "think": True,
+    },
+    {
+        "id": "24gb-gemma3-27b",
+        "vram_gb": 24,
+        "label": "Gemma 3 27B — Dense Flagship (32k ctx)",
+        "match_prefixes": ("gemma3:27b",),
+        "num_ctx": 32768,
+        "max_evidence_chars": 48000,
     },
 ]
 
 UNSAFE_QUANT_SUBSTRINGS = ("bf16", "fp16", "f16", "f32")
 
 
-def match_installed_profiles(installed_models: list[str]) -> list[dict]:
-    """Return only profiles whose model is installed in Ollama (ignoring fp16/bf16 tags)."""
+def match_installed_profiles(installed_models: list[str], vram_gb: int | None = None) -> list[dict]:
+    """Return installed profiles, optionally filtered to a specific VRAM tier (8/12/16/24)."""
     safe_models = [
         m for m in installed_models if not any(u in m.lower() for u in UNSAFE_QUANT_SUBSTRINGS)
     ]
     matched: list[dict] = []
     for prof in MODEL_PROFILES:
+        if vram_gb is not None and prof["vram_gb"] != vram_gb:
+            continue
+        pool = installed_models if prof.get("allow_fp16") else safe_models
+        exact_only = bool(prof.get("exact_only", False))
         chosen_tag = None
         for prefix in prof["match_prefixes"]:
-            # Prefer exact match first, then prefix match (e.g. lfm2.5:8b before lfm2.5:8b-a1b-q4_K_M)
-            for m in safe_models:
+            for m in pool:
                 if m.lower() == prefix.lower():
                     chosen_tag = m
                     break
             if chosen_tag:
                 break
-            for m in safe_models:
-                if m.lower().startswith(prefix.lower()):
-                    chosen_tag = m
-                    break
+            if not exact_only:
+                for m in pool:
+                    if m.lower().startswith(prefix.lower()):
+                        chosen_tag = m
+                        break
             if chosen_tag:
                 break
         if chosen_tag:
             matched.append(
                 {
                     "id": prof["id"],
+                    "vram_gb": prof["vram_gb"],
                     "label": prof["label"],
                     "model": chosen_tag,
                     "num_ctx": prof["num_ctx"],
                     "max_evidence_chars": prof["max_evidence_chars"],
+                    "think": bool(prof.get("think", False)),
                 }
             )
     return matched

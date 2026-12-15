@@ -105,15 +105,41 @@ class OllamaClient:
                         payload.pop("think", None)
                         async with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as r2:
                             r2.raise_for_status()
-                            async for chunk in self._iter_stream(r2):
+                            async for chunk in self._iter_stream(r2, include_thinking=think):
                                 yield chunk
                         return
                     r.raise_for_status()
                 r.raise_for_status()
-                async for chunk in self._iter_stream(r):
+                async for chunk in self._iter_stream(r, include_thinking=think):
                     yield chunk
 
-    async def _iter_stream(self, response: httpx.Response) -> AsyncIterator[str]:
+    async def _iter_stream(self, response: httpx.Response, *, include_thinking: bool = False) -> AsyncIterator[str]:
+        if include_thinking:
+            opened_api_think = False
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                msg = data.get("message", {}) or {}
+                th = msg.get("thinking", "")
+                if th:
+                    if not opened_api_think:
+                        yield "<think>\n"
+                        opened_api_think = True
+                    yield th
+                token = msg.get("content", "")
+                if token:
+                    if opened_api_think:
+                        yield "\n</think>\n\n"
+                        opened_api_think = False
+                    yield token
+            if opened_api_think:
+                yield "\n</think>\n\n"
+            return
+
         in_think = False
         buf = ""
         async for line in response.aiter_lines():

@@ -524,6 +524,149 @@
     .math-stack-bot { font-size: 0.65em; }
     .math-overline { text-decoration: overline; }
     .math-bigop { font-size: 1.25em; vertical-align: middle; }
+    .math-env-wrap {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+      margin: 0 2px;
+    }
+    .math-delim {
+      font-size: 1.8em;
+      line-height: 1;
+      font-weight: 300;
+      padding: 0 2px;
+      transform: scaleY(1.25);
+    }
+    .math-matrix {
+      display: inline-table;
+      border-collapse: collapse;
+      vertical-align: middle;
+      margin: 0 2px;
+    }
+    .math-matrix td {
+      border: none !important;
+      padding: 2px 7px !important;
+      text-align: center !important;
+      background: transparent !important;
+    }
+    .math-aligned td:nth-child(odd) { text-align: right !important; padding-right: 4px !important; }
+    .math-aligned td:nth-child(even) { text-align: left !important; padding-left: 4px !important; }
+    .math-cases td { text-align: left !important; padding: 2px 6px !important; }
+    .think-box {
+      margin: 0.6em 0 0.9em;
+      background: rgba(139, 147, 167, 0.07);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--muted);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .think-box summary {
+      cursor: pointer;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+    }
+    .think-box summary:hover { color: var(--text); }
+    .think-body {
+      padding: 8px 14px 10px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: #b7bfcf;
+      line-height: 1.55;
+    }
+    .code-wrap {
+      margin: 0.7em 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .code-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 10px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .code-wrap pre {
+      margin: 0;
+      border: none;
+      border-radius: 0;
+    }
+    .copy-btn, .diag-toggle-btn {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .copy-btn:hover, .diag-toggle-btn:hover { color: var(--text); border-color: var(--accent); }
+    .diagram-wrap {
+      margin: 0.8em 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #12151e;
+    }
+    .diagram-stage {
+      padding: 16px;
+      overflow: auto;
+      max-height: 70vh;
+      text-align: center;
+    }
+    .diagram-stage svg {
+      display: inline-block;
+      max-width: none;
+      height: auto;
+      vertical-align: top;
+    }
+    .diagram-wrap.fit-mode .diagram-stage svg {
+      max-width: 100%;
+    }
+    .diagram-wrap.expanded {
+      position: fixed;
+      inset: 16px;
+      z-index: 60;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 12px 48px rgba(0, 0, 0, 0.75);
+    }
+    .diagram-wrap.expanded .diagram-stage {
+      flex: 1;
+      max-height: none;
+    }
+    .diagram-src { display: none; }
+    .diagram-wrap.show-src .diagram-stage { display: none; }
+    .diagram-wrap.show-src .diagram-src { display: block; }
+    .diagram-info {
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--panel-2);
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      min-height: 34px;
+    }
+    .diagram-info strong { color: var(--text); }
+    .diagram-info .diag-conn { display: block; margin-top: 3px; font-size: 11.5px; color: #8ab4ff; }
+    .mfc-node { cursor: grab; user-select: none; }
+    .mfc-node:active { cursor: grabbing; }
+    .mfc-node.mfc-active rect, .mfc-node.mfc-active polygon, .mfc-node.mfc-active ellipse {
+      stroke: #fff !important;
+      stroke-width: 2.2 !important;
+      filter: drop-shadow(0 0 6px rgba(91, 140, 255, 0.7));
+    }
+    .mfc-edge { transition: opacity 0.12s ease; }
+    .mfc-edge-dim { opacity: 0.16; }
+    .mfc-edge-hi { stroke: #f59e0b !important; stroke-width: 2.6 !important; opacity: 1 !important; }
     .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
 
     @media (max-width: 860px) {
@@ -598,11 +741,26 @@
       <div class="controls-row">
         <button class="menu-btn" id="menuBtn" type="button" aria-label="Menu">☰</button>
         <input type="text" id="question" placeholder="Ask a research question..." />
-        <select id="modelSelect" title="Ollama model"></select>
+        <select id="vramSelect" title="GPU VRAM tier filter">
+          <option value="all">All VRAM</option>
+          <option value="8">8 GB VRAM</option>
+          <option value="12">12 GB VRAM</option>
+          <option value="16">16 GB VRAM</option>
+          <option value="24">24 GB VRAM</option>
+        </select>
+        <select id="modelSelect" title="Ollama model profile"></select>
+        <select id="modeSelect" title="Output mode">
+          <option value="report" selected>Report</option>
+          <option value="graph">Graph / Diagram</option>
+          <option value="table">Comparison Table</option>
+          <option value="brief">Concise / TL;DR</option>
+          <option value="deep_math">Math &amp; Spec</option>
+        </select>
         <select id="depthSelect" title="Research depth">
           <option value="fast">Fast (1 round, 4 src)</option>
           <option value="standard" selected>Standard (2 rounds, 6 src)</option>
           <option value="deep">Deep (2 rounds, 10 src)</option>
+          <option value="max">Max (3 rounds, 15 src)</option>
           <option value="custom">Custom...</option>
         </select>
         <button class="primary" id="runBtn">Research</button>
@@ -654,6 +812,7 @@
     const $ = (id) => document.getElementById(id);
     let currentSessionId = localStorage.getItem("ra_session_id") || null;
     let currentSources = {};
+    let allProfiles = [];
     let isRunning = false;
 
     function setActiveSession(id) {
@@ -715,6 +874,407 @@
       J: "𝒥", K: "𝒦", L: "ℒ", M: "ℳ", N: "𝒩", O: "𝒪", P: "𝒫", Q: "𝒬", R: "ℛ",
       S: "𝒮", T: "𝒯", U: "𝒰", V: "𝒱", W: "𝒲", X: "𝒳", Y: "𝒴", Z: "𝒵",
     };
+
+    function splitLatexEnv(body) {
+      // Split rows on \\ (respecting nested {..} and \begin..\end), and cols on &
+      const rows = [];
+      let row = [];
+      let cur = "";
+      let depth = 0;
+      let envDepth = 0;
+      for (let i = 0; i < body.length; i++) {
+        if (body[i] === "\\" && body.startsWith("\\begin{", i)) {
+          envDepth++;
+          cur += "\\begin{";
+          i += 6;
+          continue;
+        }
+        if (body[i] === "\\" && body.startsWith("\\end{", i)) {
+          if (envDepth > 0) envDepth--;
+          cur += "\\end{";
+          i += 4;
+          continue;
+        }
+        if (body[i] === "\\" && i + 1 < body.length) {
+          if (body[i + 1] === "\\" && depth === 0 && envDepth === 0) {
+            row.push(cur.trim());
+            rows.push(row);
+            row = [];
+            cur = "";
+            i++;
+            // Skip optional \\[4pt] spacing argument
+            if (body[i + 1] === "[") {
+              const closeB = body.indexOf("]", i + 2);
+              if (closeB !== -1) i = closeB;
+            }
+            continue;
+          }
+          cur += body[i] + body[i + 1];
+          i++;
+          continue;
+        }
+        if (body[i] === "{") depth++;
+        else if (body[i] === "}" && depth > 0) depth--;
+        if (body[i] === "&" && depth === 0 && envDepth === 0) {
+          row.push(cur.trim());
+          cur = "";
+          continue;
+        }
+        cur += body[i];
+      }
+      if (cur.trim() || row.length > 0) {
+        row.push(cur.trim());
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function renderLatexEnv(env, body, renderCell) {
+      const matDelims = {
+        pmatrix: ["(", ")"],
+        bmatrix: ["[", "]"],
+        Bmatrix: ["{", "}"],
+        vmatrix: ["|", "|"],
+        Vmatrix: ["‖", "‖"],
+        matrix: ["", ""],
+        smallmatrix: ["", ""],
+        cases: ["{", ""],
+      };
+      const rows = splitLatexEnv(body.trim());
+      if (matDelims[env] !== undefined) {
+        const [ld, rd] = matDelims[env];
+        const cls = env === "cases" ? "math-matrix math-cases" : "math-matrix";
+        const trs = rows.map((r) => `<tr>${r.map((c) => `<td>${renderCell(c)}</td>`).join("")}</tr>`).join("");
+        const tbl = `<table class="${cls}"><tbody>${trs}</tbody></table>`;
+        if (!ld && !rd) return tbl;
+        return `<span class="math-env-wrap">${ld ? `<span class="math-delim">${esc(ld)}</span>` : ""}${tbl}${rd ? `<span class="math-delim">${esc(rd)}</span>` : ""}</span>`;
+      }
+      if (/^(aligned|align\*?|gather\*?|split|eqnarray\*?|array)$/.test(env)) {
+        let cleanBody = body.trim();
+        if (env === "array" && cleanBody.startsWith("{")) {
+          const endSpec = cleanBody.indexOf("}");
+          if (endSpec !== -1) cleanBody = cleanBody.slice(endSpec + 1);
+        }
+        const aRows = splitLatexEnv(cleanBody);
+        const cls = /^(gather\*?)$/.test(env) ? "math-matrix" : "math-matrix math-aligned";
+        const trs = aRows.map((r) => `<tr>${r.map((c) => `<td>${renderCell(c)}</td>`).join("")}</tr>`).join("");
+        return `<table class="${cls}"><tbody>${trs}</tbody></table>`;
+      }
+      return renderCell(body);
+    }
+
+    function sanitizeSvg(rawSvg) {
+      let s = String(rawSvg || "").trim();
+      if (!/^<svg[\s>]/i.test(s) || !/<\/svg>\s*$/i.test(s)) return null;
+      // Strip dangerous tags and event handlers
+      s = s.replace(/<(script|foreignObject|iframe|object|embed|style)[\s\S]*?<\/\1>/gi, "");
+      s = s.replace(/<(script|foreignObject|iframe|object|embed)\b[^>]*\/?>/gi, "");
+      s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+      s = s.replace(/\s(xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
+      return s;
+    }
+
+    function renderMermaidSvg(src) {
+      const nodeDescs = new Map();
+      const rawLines = [];
+      for (const orig of String(src || "").split(/\r?\n/)) {
+        const descM = /^\s*%%\s*(?:desc\s*:\s*|@)([A-Za-z0-9_]+)\s*[:=]\s*(.+?)\s*$/i.exec(orig);
+        if (descM) {
+          nodeDescs.set(descM[1], descM[2].trim());
+          continue;
+        }
+        const cleaned = orig.replace(/%%.*$/, "").trim();
+        if (cleaned.length > 0) rawLines.push(cleaned);
+      }
+      if (!rawLines.length) return null;
+      const head = rawLines[0];
+
+      // 1. Pie chart
+      if (/^pie\b/i.test(head)) {
+        const titleM = /^pie\s+(?:showData\s+)?title\s+(.+)$/i.exec(head);
+        let title = titleM ? titleM[1].trim() : "";
+        const slices = [];
+        for (let idx = 1; idx < rawLines.length; idx++) {
+          const tm = /^title\s+(.+)$/i.exec(rawLines[idx]);
+          if (tm) { title = tm[1].trim(); continue; }
+          const sm = /^"([^"]+)"\s*:\s*([0-9.]+)$/.exec(rawLines[idx]);
+          if (sm) slices.push({ label: sm[1], val: parseFloat(sm[2]) });
+        }
+        if (!slices.length) return null;
+        const total = slices.reduce((a, b) => a + b.val, 0) || 1;
+        const palette = ["#5b8cff", "#38c172", "#f59e0b", "#ef4444", "#a78bfa", "#22d3ee", "#f472b6", "#fb923c"];
+        const cx = 130, cy = 125 + (title ? 16 : 0), r = 90;
+        let angle = -Math.PI / 2;
+        const paths = [];
+        const legend = [];
+        slices.forEach((sl, idx) => {
+          const frac = sl.val / total;
+          const a2 = angle + frac * Math.PI * 2;
+          const x1 = cx + r * Math.cos(angle), y1 = cy + r * Math.sin(angle);
+          const x2 = cx + r * Math.cos(a2), y2 = cy + r * Math.sin(a2);
+          const large = frac > 0.5 ? 1 : 0;
+          const color = palette[idx % palette.length];
+          if (frac >= 0.999) {
+            paths.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>`);
+          } else {
+            paths.push(`<path d="M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${color}" stroke="#12151e" stroke-width="1.5"/>`);
+          }
+          const ly = 54 + (title ? 16 : 0) + idx * 24;
+          legend.push(`<rect x="255" y="${ly - 10}" width="12" height="12" rx="2" fill="${color}"/><text x="274" y="${ly}" fill="#e6e9f0" font-size="12.5" font-family="sans-serif">${esc(sl.label)} (${(frac * 100).toFixed(1)}%)</text>`);
+          angle = a2;
+        });
+        const h = Math.max(cy + r + 24, 60 + slices.length * 24 + (title ? 20 : 0));
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 ${h}" width="500" height="${h}">${title ? `<text x="250" y="24" text-anchor="middle" fill="#e6e9f0" font-size="14" font-weight="600" font-family="sans-serif">${esc(title)}</text>` : ""}${paths.join("")}${legend.join("")}</svg>`;
+      }
+
+      // 2. Sequence diagram
+      if (/^sequenceDiagram\b/i.test(head)) {
+        const actors = [];
+        const addActor = (id, label) => {
+          const existing = actors.find((a) => a.id === id);
+          if (existing) { if (label) existing.label = label; return; }
+          actors.push({ id, label: label || id });
+        };
+        const msgs = [];
+        for (let idx = 1; idx < rawLines.length; idx++) {
+          const l = rawLines[idx];
+          const pm = /^(?:participant|actor)\s+(\S+)(?:\s+as\s+(.+))?$/i.exec(l);
+          if (pm) { addActor(pm[1], pm[2] ? pm[2].trim() : pm[1]); continue; }
+          const mm = /^([^\s-]+)\s*(--?>>|--?>|->)\s*([^\s:]+)\s*:\s*(.*)$/.exec(l);
+          if (mm) {
+            addActor(mm[1]);
+            addActor(mm[3]);
+            msgs.push({ from: mm[1], to: mm[3], dashed: mm[2].startsWith("--"), text: mm[4].trim() });
+          }
+        }
+        if (!actors.length || !msgs.length) return null;
+        const colW = 155;
+        const w = Math.max(360, actors.length * colW + 40);
+        const h = 90 + msgs.length * 44;
+        const xOf = (id) => 20 + actors.findIndex((a) => a.id === id) * colW + colW / 2;
+        const parts = ['<defs><marker id="mseq" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#8ab4ff"/></marker></defs>'];
+        for (const a of actors) {
+          const x = xOf(a.id);
+          parts.push(`<line x1="${x}" y1="48" x2="${x}" y2="${h - 18}" stroke="#2e354a" stroke-dasharray="4 4"/>`);
+          parts.push(`<rect x="${x - 58}" y="14" width="116" height="32" rx="6" fill="#1c202c" stroke="#5b8cff" stroke-width="1.2"/>`);
+          parts.push(`<text x="${x}" y="34" text-anchor="middle" fill="#e6e9f0" font-size="12.5" font-family="sans-serif">${esc(a.label)}</text>`);
+        }
+        msgs.forEach((m, idx) => {
+          const y = 78 + idx * 44;
+          const x1 = xOf(m.from), x2 = xOf(m.to);
+          const dash = m.dashed ? ' stroke-dasharray="5 3"' : "";
+          if (x1 === x2) {
+            parts.push(`<path d="M ${x1} ${y} H ${x1 + 36} V ${y + 18} H ${x1 + 2}" fill="none" stroke="#8ab4ff" stroke-width="1.5"${dash} marker-end="url(#mseq)"/>`);
+            parts.push(`<text x="${x1 + 42}" y="${y + 12}" fill="#cfd6e6" font-size="11.5" font-family="sans-serif">${esc(m.text)}</text>`);
+          } else {
+            const dx = x2 > x1 ? -4 : 4;
+            parts.push(`<line x1="${x1}" y1="${y}" x2="${x2 + dx}" y2="${y}" stroke="#8ab4ff" stroke-width="1.5"${dash} marker-end="url(#mseq)"/>`);
+            parts.push(`<text x="${(x1 + x2) / 2}" y="${y - 7}" text-anchor="middle" fill="#cfd6e6" font-size="11.5" font-family="sans-serif">${esc(m.text)}</text>`);
+          }
+        });
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${parts.join("")}</svg>`;
+      }
+
+      // 3. Flowchart / graph (TD, TB, LR, RL, BT)
+      const fcM = /^(?:flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/i.exec(head);
+      if (fcM) {
+        const dir = fcM[1].toUpperCase();
+        const horiz = dir === "LR" || dir === "RL";
+        const nodes = new Map();
+        const edges = [];
+        const parseNode = (tok) => {
+          const t = tok.trim();
+          const m = /^([A-Za-z0-9_]+)(?:\(\[([^\]]+)\]\)|\[\(([^)]+)\)\]|\(\(([^)]+)\)\)|\[([^\]]+)\]|\(([^)]+)\)|\{([^}]+)\})?$/.exec(t);
+          if (!m) return null;
+          const id = m[1];
+          let shape = "rect";
+          let label = id;
+          let explicit = false;
+          if (m[2]) { shape = "pill"; label = m[2]; explicit = true; }
+          else if (m[3]) { shape = "db"; label = m[3]; explicit = true; }
+          else if (m[4]) { shape = "circle"; label = m[4]; explicit = true; }
+          else if (m[5]) { shape = "rect"; label = m[5]; explicit = true; }
+          else if (m[6]) { shape = "round"; label = m[6]; explicit = true; }
+          else if (m[7]) { shape = "diamond"; label = m[7]; explicit = true; }
+          label = label.replace(/^["']|["']$/g, "");
+          if (!nodes.has(id)) nodes.set(id, { id, label, shape, explicit });
+          else if (explicit) { nodes.get(id).label = label; nodes.get(id).shape = shape; nodes.get(id).explicit = true; }
+          return id;
+        };
+        for (let idx = 1; idx < rawLines.length; idx++) {
+          const l = rawLines[idx];
+          if (/^(?:subgraph|end|style|classDef|class|linkStyle)\b/i.test(l)) continue;
+          // Support A --> B, A -->|lbl| B, A -- lbl --> B, A -.-> B, A ==> B
+          const edgeRe = /^(.+?)\s+(?:--\s+([^->]+?)\s+-->|(-->|-.->|==>)(?:\|([^|]+)\|)?)\s+(.+)$/;
+          const em = edgeRe.exec(l);
+          if (em) {
+            const fromId = parseNode(em[1]);
+            const toId = parseNode(em[5]);
+            if (fromId && toId) {
+              const lbl = (em[2] || em[4] || "").trim();
+              const style = em[3] || "-->";
+              edges.push({ from: fromId, to: toId, label: lbl, dashed: style === "-.->", thick: style === "==>" });
+            }
+          } else {
+            parseNode(l);
+          }
+        }
+        // Prune hallucinated bare 1-2 char ghost nodes (e.g. "X --> N" with no declaration & no incoming edges)
+        const explicitCount = [...nodes.values()].filter((nd) => nd.explicit).length;
+        if (explicitCount >= 3) {
+          const inDeg = new Map();
+          for (const e of edges) inDeg.set(e.to, (inDeg.get(e.to) || 0) + 1);
+          const ghosts = new Set();
+          for (const nd of nodes.values()) {
+            if (!nd.explicit && !nodeDescs.has(nd.id) && (inDeg.get(nd.id) || 0) === 0 && /^[A-Za-z0-9]{1,2}$/.test(nd.id)) {
+              ghosts.add(nd.id);
+            }
+          }
+          if (ghosts.size) {
+            for (const g of ghosts) nodes.delete(g);
+            for (let ei = edges.length - 1; ei >= 0; ei--) {
+              if (ghosts.has(edges[ei].from) || ghosts.has(edges[ei].to)) edges.splice(ei, 1);
+            }
+          }
+        }
+        if (!nodes.size) return null;
+        // Topological layering
+        const rank = new Map();
+        for (const id of nodes.keys()) rank.set(id, 0);
+        for (let pass = 0; pass < nodes.size; pass++) {
+          let changed = false;
+          for (const e of edges) {
+            const r = (rank.get(e.from) || 0) + 1;
+            if (r > (rank.get(e.to) || 0) && r < nodes.size) {
+              rank.set(e.to, r);
+              changed = true;
+            }
+          }
+          if (!changed) break;
+        }
+        const layers = new Map();
+        for (const [id, r] of rank.entries()) {
+          if (!layers.has(r)) layers.set(r, []);
+          layers.get(r).push(nodes.get(id));
+        }
+        const maxLayer = Math.max(...layers.keys());
+        const nw = 166, nh = 48, gx = 32, gy = 52;
+        const wrapCols = horiz ? 99 : 5;
+        const pos = new Map();
+        const wrapLines = (text) => {
+          const words = text.split(/\s+/);
+          if (text.length <= 20 || words.length === 1) {
+            return [text.length > 22 ? text.slice(0, 21) + "…" : text];
+          }
+          let l1 = "", l2 = "";
+          for (const w of words) {
+            if (!l1 || (l1.length + 1 + w.length <= 20 && !l2)) l1 = l1 ? `${l1} ${w}` : w;
+            else l2 = l2 ? `${l2} ${w}` : w;
+          }
+          if (l2.length > 22) l2 = l2.slice(0, 21) + "…";
+          return l2 ? [l1, l2] : [l1];
+        };
+
+        let svgW = 0, svgH = 0;
+        if (horiz) {
+          const maxPerLayer = Math.max(...[...layers.values()].map((a) => a.length));
+          const maxH = maxPerLayer * nh + (maxPerLayer - 1) * gy;
+          for (let r = 0; r <= maxLayer; r++) {
+            const arr = layers.get(r) || [];
+            const lrIdx = dir === "RL" ? (maxLayer - r) : r;
+            const totalH = arr.length * nh + (arr.length - 1) * gy;
+            arr.forEach((nd, j) => {
+              const x = 30 + lrIdx * (nw + gx);
+              const y = 30 + (maxH - totalH) / 2 + j * (nh + gy);
+              pos.set(nd.id, { x, y, cx: x + nw / 2, cy: y + nh / 2 });
+            });
+          }
+          svgW = 60 + (maxLayer + 1) * nw + maxLayer * gx;
+          svgH = 60 + maxH;
+        } else {
+          // Wrap wide layers (>5 nodes) into clean sub-rows so TD diagrams stay readable
+          const order = [];
+          for (let r = 0; r <= maxLayer; r++) order.push(dir === "BT" ? (maxLayer - r) : r);
+          const maxRowCols = Math.max(...order.map((r) => Math.min(wrapCols, (layers.get(r) || []).length)));
+          const maxW = maxRowCols * nw + (maxRowCols - 1) * gx;
+          let curY = 30;
+          for (const r of order) {
+            const arr = layers.get(r) || [];
+            const subRows = Math.ceil(arr.length / wrapCols);
+            for (let sr = 0; sr < subRows; sr++) {
+              const slice = arr.slice(sr * wrapCols, (sr + 1) * wrapCols);
+              const rowW = slice.length * nw + (slice.length - 1) * gx;
+              slice.forEach((nd, j) => {
+                const x = 30 + (maxW - rowW) / 2 + j * (nw + gx);
+                pos.set(nd.id, { x, y: curY, cx: x + nw / 2, cy: curY + nh / 2 });
+              });
+              curY += nh + (sr + 1 < subRows ? 22 : gy);
+            }
+          }
+          svgW = 60 + maxW;
+          svgH = curY - gy + 30;
+        }
+        const parts = ['<defs><marker id="mfc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#8ab4ff"/></marker></defs>'];
+        for (const e of edges) {
+          const p1 = pos.get(e.from), p2 = pos.get(e.to);
+          if (!p1 || !p2) continue;
+          let x1 = p1.cx, y1 = p1.cy, x2 = p2.cx, y2 = p2.cy;
+          if (horiz) {
+            if (p2.cx > p1.cx) { x1 = p1.x + nw; x2 = p2.x - 3; }
+            else if (p2.cx < p1.cx) { x1 = p1.x; x2 = p2.x + nw + 3; }
+          } else {
+            if (p2.cy > p1.cy) { y1 = p1.y + nh; y2 = p2.y - 3; }
+            else if (p2.cy < p1.cy) { y1 = p1.y; y2 = p2.y + nh + 3; }
+          }
+          const dash = e.dashed ? ' stroke-dasharray="5 3"' : "";
+          const sw = e.thick ? "2.4" : "1.5";
+          parts.push(`<line class="mfc-edge" data-from="${esc(e.from)}" data-to="${esc(e.to)}" data-x1="${x1}" data-y1="${y1}" data-x2="${x2}" data-y2="${y2}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#8ab4ff" stroke-width="${sw}"${dash} marker-end="url(#mfc)"/>`);
+          if (e.label) {
+            const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+            parts.push(`<g class="mfc-elbl" data-from="${esc(e.from)}" data-to="${esc(e.to)}" data-mx="${mx}" data-my="${my}"><rect x="${mx - 30}" y="${my - 10}" width="60" height="18" rx="4" fill="#12151e"/><text x="${mx}" y="${my + 3}" text-anchor="middle" fill="#a5b4fc" font-size="11.5" font-family="sans-serif">${esc(e.label)}</text></g>`);
+          }
+        }
+        for (const nd of nodes.values()) {
+          const p = pos.get(nd.id);
+          const textLines = wrapLines(nd.label);
+          const desc = nodeDescs.get(nd.id) || "";
+          const inner = [];
+          if (nd.shape === "diamond") {
+            inner.push(`<polygon points="${p.cx},${p.y - 4} ${p.x + nw + 4},${p.cy} ${p.cx},${p.y + nh + 4} ${p.x - 4},${p.cy}" fill="#1c202c" stroke="#f59e0b" stroke-width="1.3"/>`);
+          } else if (nd.shape === "pill" || nd.shape === "round") {
+            inner.push(`<rect x="${p.x}" y="${p.y}" width="${nw}" height="${nh}" rx="${nd.shape === "pill" ? 24 : 10}" fill="#1c202c" stroke="#38c172" stroke-width="1.3"/>`);
+          } else if (nd.shape === "circle") {
+            inner.push(`<ellipse cx="${p.cx}" cy="${p.cy}" rx="${nw / 2}" ry="${nh / 2}" fill="#1c202c" stroke="#a78bfa" stroke-width="1.3"/>`);
+          } else {
+            inner.push(`<rect x="${p.x}" y="${p.y}" width="${nw}" height="${nh}" rx="6" fill="#1c202c" stroke="#5b8cff" stroke-width="1.3"/>`);
+          }
+          if (textLines.length === 1) {
+            inner.push(`<text x="${p.cx}" y="${p.cy + 4.5}" text-anchor="middle" fill="#e6e9f0" font-size="12.5" font-family="sans-serif">${esc(textLines[0])}</text>`);
+          } else {
+            inner.push(`<text x="${p.cx}" y="${p.cy - 3}" text-anchor="middle" fill="#e6e9f0" font-size="12" font-family="sans-serif">${esc(textLines[0])}</text>`);
+            inner.push(`<text x="${p.cx}" y="${p.cy + 13}" text-anchor="middle" fill="#e6e9f0" font-size="12" font-family="sans-serif">${esc(textLines[1])}</text>`);
+          }
+          parts.push(`<g class="mfc-node" data-nid="${esc(nd.id)}" data-label="${esc(nd.label)}" data-desc="${esc(desc)}" data-x="${p.x}" data-y="${p.y}" data-w="${nw}" data-h="${nh}" data-dx="0" data-dy="0">${inner.join("")}</g>`);
+        }
+        return `<svg class="mfc-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}">${parts.join("")}</svg>`;
+      }
+      return null;
+    }
+
+    function renderCodeBlock(codeText, lang) {
+      const lower = (lang || "").toLowerCase();
+      if (lower === "svg" || lower === "mermaid") {
+        const svg = lower === "svg" ? sanitizeSvg(codeText) : renderMermaidSvg(codeText);
+        if (svg) {
+          const isInteractive = svg.includes('class="mfc-svg"');
+          const resetBtn = isInteractive ? '<button class="diag-toggle-btn" data-diag-act="reset" type="button" title="Reset node positions">Reset</button>' : "";
+          const infoBar = isInteractive ? '<div class="diagram-info">Drag any node to rearrange · Click a node to inspect its description &amp; connections.</div>' : "";
+          return `<div class="diagram-wrap" data-zoom="1"><div class="code-head"><span class="code-lang">${esc(lower)}</span><div style="display:flex;gap:6px">${resetBtn}<button class="diag-toggle-btn" data-diag-act="zout" type="button" title="Zoom out">−</button><button class="diag-toggle-btn" data-diag-act="zin" type="button" title="Zoom in">+</button><button class="diag-toggle-btn" data-diag-act="fit" type="button" title="Fit width / 100%">Fit</button><button class="diag-toggle-btn" data-diag-act="expand" type="button" title="Expand fullscreen">Expand</button><button class="diag-toggle-btn" data-diag-act="source" type="button">Source</button><button class="copy-btn" type="button">Copy</button></div></div><div class="diagram-stage">${svg}</div>${infoBar}<div class="diagram-src"><pre><code class="lang-${esc(lower)}">${esc(codeText)}</code></pre></div></div>`;
+        }
+      }
+      const cls = lang ? ` class="lang-${esc(lang)}"` : "";
+      return `<div class="code-wrap"><div class="code-head"><span class="code-lang">${esc(lang || "text")}</span><button class="copy-btn" type="button">Copy</button></div><pre><code${cls}>${esc(codeText)}</code></pre></div>`;
+    }
 
     function renderLatex(tex, display = false) {
       const { html, tag } = renderLatexCore(String(tex || ""), false);
@@ -834,6 +1394,18 @@
           if (cmd === "vec") return `${sub(readGroupRaw(), false)}\u20D7`;
           if (cmd === "dot") return `${sub(readGroupRaw(), false)}\u0307`;
           if (cmd === "ddot") return `${sub(readGroupRaw(), false)}\u0308`;
+          if (cmd === "begin") {
+            const env = readGroupRaw().trim();
+            const endTok = `\\end{${env}}`;
+            const endPos = tex.indexOf(endTok, pos);
+            const envBody = endPos !== -1 ? tex.slice(pos, endPos) : tex.slice(pos);
+            pos = endPos !== -1 ? endPos + endTok.length : len;
+            return renderLatexEnv(env, envBody, (s) => sub(s, false));
+          }
+          if (cmd === "end") {
+            readGroupRaw();
+            return "";
+          }
           if (cmd === "tag") {
             tag = `<span class="math-tag">(${esc(readGroupRaw())})</span>`;
             return "";
@@ -1114,6 +1686,7 @@
       const line = lines[idx];
       const t = line.trim();
       if (!t) return true;
+      if (/^ {0,3}<think>/i.test(line)) return true;
       if (/^ {0,3}(```|~~~)/.test(line)) return true;
       if (/^ {0,3}(\$\$|\\\[)/.test(line)) return true;
       if (/^ {0,3}#{1,6}\s+/.test(line)) return true;
@@ -1133,6 +1706,45 @@
         const line = lines[i];
         const trimmed = line.trim();
 
+        // 0. <think>...</think> collapsible reasoning block (supports live streaming unclosed <think>)
+        if (/^ {0,3}<think>/i.test(line)) {
+          const rest = line.replace(/^ {0,3}<think>/i, "");
+          const closeSame = rest.search(/<\/think>/i);
+          if (closeSame !== -1) {
+            const thought = rest.slice(0, closeSame).trim();
+            const after = rest.slice(closeSame + 8).trim();
+            if (thought) {
+              out.push(`<details class="think-box"><summary>Thought process</summary><div class="think-body">${renderMarkdown(thought)}</div></details>`);
+            }
+            if (after) out.push(`<p>${inlineMd(after)}</p>`);
+            i++;
+            continue;
+          }
+          const body = [];
+          if (rest.trim()) body.push(rest);
+          i++;
+          let closed = false;
+          let afterClose = "";
+          while (i < lines.length) {
+            const cIdx = lines[i].search(/<\/think>/i);
+            if (cIdx !== -1) {
+              const before = lines[i].slice(0, cIdx);
+              if (before.trim()) body.push(before);
+              afterClose = lines[i].slice(cIdx + 8).trim();
+              closed = true;
+              i++;
+              break;
+            }
+            body.push(lines[i++]);
+          }
+          const inner = body.join("\n").trim();
+          const summary = closed ? "Thought process" : "Thinking…";
+          const openAttr = closed ? "" : " open";
+          out.push(`<details class="think-box"${openAttr}><summary>${summary}</summary><div class="think-body">${inner ? renderMarkdown(inner) : '<span class="sub">…</span>'}</div></details>`);
+          if (afterClose) out.push(`<p>${inlineMd(afterClose)}</p>`);
+          continue;
+        }
+
         // 1. Fenced code block (``` or ~~~)
         const fenceM = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
         if (fenceM) {
@@ -1146,8 +1758,7 @@
             code.push(lines[i++]);
           }
           if (i < lines.length) i++;
-          const cls = lang ? ` class="lang-${esc(lang)}"` : "";
-          out.push(`<pre><code${cls}>${esc(code.join("\n"))}</code></pre>`);
+          out.push(renderCodeBlock(code.join("\n"), lang));
           continue;
         }
 
@@ -1283,9 +1894,11 @@
                 const contIndent = lines[i].match(/^(\s*)/)[1].replace(/\t/g, "    ").length;
                 if (contIndent <= baseIndent) break;
                 const contTrim = lines[i].trim();
-                if (contTrim.startsWith("$$")) {
+                if (contTrim.startsWith("$$") || contTrim.startsWith("\\[")) {
+                  const isBrack = contTrim.startsWith("\\[");
+                  const closeTok = isBrack ? "\\]" : "$$";
                   const rest = contTrim.slice(2);
-                  const endIdx = rest.indexOf("$$");
+                  const endIdx = rest.indexOf(closeTok);
                   if (endIdx !== -1 && rest.slice(endIdx + 2).trim() === "") {
                     itemHtml += renderLatex(rest.slice(0, endIdx).trim(), true);
                     i++;
@@ -1294,7 +1907,7 @@
                     if (rest.trim()) mBody.push(rest);
                     i++;
                     while (i < lines.length) {
-                      const e2 = lines[i].indexOf("$$");
+                      const e2 = lines[i].indexOf(closeTok);
                       if (e2 !== -1) {
                         if (lines[i].slice(0, e2).trim()) mBody.push(lines[i].slice(0, e2));
                         i++;
@@ -1447,6 +2060,45 @@
       $("question").focus();
     }
 
+    function populateModelSelect() {
+      const sel = $("modelSelect");
+      const tierFilter = $("vramSelect").value;
+      const savedProf = localStorage.getItem("ra_profile_id");
+      sel.innerHTML = "";
+      const filtered = tierFilter === "all"
+        ? allProfiles
+        : allProfiles.filter((p) => String(p.vram_gb) === tierFilter);
+      if (!filtered.length) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = tierFilter === "all"
+          ? "No profiled model installed (run: ollama pull gemma4:e4b)"
+          : `No ${tierFilter} GB profile installed`;
+        sel.appendChild(opt);
+        return;
+      }
+      const byTier = new Map();
+      for (const p of filtered) {
+        const t = p.vram_gb || 8;
+        if (!byTier.has(t)) byTier.set(t, []);
+        byTier.get(t).push(p);
+      }
+      const tiers = [...byTier.keys()].sort((a, b) => a - b);
+      for (const t of tiers) {
+        const grp = document.createElement("optgroup");
+        grp.label = `${t} GB VRAM`;
+        for (const p of byTier.get(t)) {
+          const opt = document.createElement("option");
+          opt.value = p.id;
+          opt.textContent = (p.think ? "[Think] " : "") + p.label;
+          opt.title = `Tier: ${t} GB · Ollama: ${p.model} · num_ctx: ${p.num_ctx} · evidence cap: ${p.max_evidence_chars} chars${p.think ? " · Thinking enabled" : ""}`;
+          if (savedProf && p.id === savedProf) opt.selected = true;
+          grp.appendChild(opt);
+        }
+        sel.appendChild(grp);
+      }
+    }
+
     async function loadHealth() {
       const r = await fetch("/api/health");
       const h = await r.json();
@@ -1460,25 +2112,17 @@
         : "SearXNG: offline (ddgs fallback)";
       renderWorkspaceFiles(h.workspace_files || []);
 
-      const sel = $("modelSelect");
-      sel.innerHTML = "";
-      const profiles = h.profiles || [];
-      if (profiles.length) {
-        const savedProf = localStorage.getItem("ra_profile_id");
-        for (const p of profiles) {
-          const opt = document.createElement("option");
-          opt.value = p.id;
-          opt.textContent = p.label;
-          opt.title = `Ollama tag: ${p.model} · num_ctx: ${p.num_ctx} · evidence cap: ${p.max_evidence_chars} chars`;
-          if (savedProf && p.id === savedProf) opt.selected = true;
-          sel.appendChild(opt);
-        }
-        $("ollamaTxt").textContent = `Ollama: ${profiles.length} profile(s) ready`;
+      allProfiles = h.profiles || [];
+      const savedVram = localStorage.getItem("ra_vram_tier");
+      if (savedVram) $("vramSelect").value = savedVram;
+      const savedMode = localStorage.getItem("ra_output_mode");
+      if (savedMode && [...$("modeSelect").options].some((o) => o.value === savedMode)) {
+        $("modeSelect").value = savedMode;
+      }
+      populateModelSelect();
+      if (allProfiles.length) {
+        $("ollamaTxt").textContent = `Ollama: ${allProfiles.length} profile(s) ready`;
       } else {
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = "No 8GB profile installed (run: ollama pull gemma4:e4b)";
-        sel.appendChild(opt);
         $("ollamaDot").className = "dot warn";
         $("ollamaTxt").textContent = h.ollama.ok ? "Ollama: no profiled model" : "Ollama: offline";
       }
@@ -1672,10 +2316,12 @@
       const profileId = $("modelSelect").value;
       if (!profileId) {
         $("traceBox").classList.add("visible");
-        $("statusLine").textContent = "No supported 8 GB model profile installed in Ollama. Run: ollama pull gemma4:e4b";
+        $("statusLine").textContent = "No supported model profile installed for this VRAM tier. Switch VRAM tier or pull a model in Ollama.";
         return;
       }
+      const outputMode = $("modeSelect").value || "report";
       localStorage.setItem("ra_profile_id", profileId);
+      localStorage.setItem("ra_output_mode", outputMode);
 
       const res = await fetch("/api/research/start", {
         method: "POST",
@@ -1683,6 +2329,7 @@
         body: JSON.stringify({
           question: q,
           depth: $("depthSelect").value,
+          output_mode: outputMode,
           custom: getCustomPayload(),
           profile_id: profileId,
           include_workspace: true,
@@ -1733,14 +2380,221 @@
     $("srcModal").onclick = (e) => {
       if (e.target === $("srcModal")) $("srcModal").classList.remove("open");
     };
-    $("threadBox").addEventListener("click", (e) => {
-      const el = e.target.closest("a[data-cite]");
-      if (el) {
+    $("threadBox").addEventListener("click", async (e) => {
+      const citeEl = e.target.closest("a[data-cite]");
+      if (citeEl) {
         e.preventDefault();
-        openSourceModal(parseInt(el.dataset.cite, 10));
+        openSourceModal(parseInt(citeEl.dataset.cite, 10));
+        return;
+      }
+      const toggleBtn = e.target.closest(".diag-toggle-btn");
+      if (toggleBtn) {
+        const wrap = toggleBtn.closest(".diagram-wrap");
+        if (wrap) {
+          const act = toggleBtn.dataset.diagAct || "source";
+          const svg = wrap.querySelector(".diagram-stage svg");
+          if (act === "source") {
+            const showingSrc = wrap.classList.toggle("show-src");
+            toggleBtn.textContent = showingSrc ? "Diagram" : "Source";
+          } else if (act === "expand") {
+            const exp = wrap.classList.toggle("expanded");
+            toggleBtn.textContent = exp ? "Close" : "Expand";
+          } else if (act === "fit") {
+            const fit = wrap.classList.toggle("fit-mode");
+            toggleBtn.textContent = fit ? "100%" : "Fit";
+            if (svg) { svg.style.width = ""; wrap.dataset.zoom = "1"; }
+          } else if (act === "reset" && svg) {
+            svg.querySelectorAll(".mfc-node").forEach((nd) => {
+              nd.dataset.dx = "0";
+              nd.dataset.dy = "0";
+              nd.removeAttribute("transform");
+              nd.classList.remove("mfc-active");
+            });
+            svg.querySelectorAll(".mfc-edge").forEach((el) => {
+              el.setAttribute("x1", el.dataset.x1);
+              el.setAttribute("y1", el.dataset.y1);
+              el.setAttribute("x2", el.dataset.x2);
+              el.setAttribute("y2", el.dataset.y2);
+              el.classList.remove("mfc-edge-hi", "mfc-edge-dim");
+            });
+            svg.querySelectorAll(".mfc-elbl").forEach((g) => g.removeAttribute("transform"));
+            const info = wrap.querySelector(".diagram-info");
+            if (info) info.textContent = "Drag any node to rearrange · Click a node to inspect its description & connections.";
+          } else if ((act === "zin" || act === "zout") && svg) {
+            wrap.classList.remove("fit-mode");
+            const cur = parseFloat(wrap.dataset.zoom || "1");
+            const next = Math.max(0.4, Math.min(2.5, cur + (act === "zin" ? 0.2 : -0.2)));
+            wrap.dataset.zoom = String(next);
+            const baseW = parseFloat(svg.getAttribute("width")) || svg.getBoundingClientRect().width || 600;
+            svg.style.width = `${Math.round(baseW * next)}px`;
+          }
+        }
+        return;
+      }
+      const copyBtn = e.target.closest(".copy-btn");
+      if (copyBtn) {
+        const wrap = copyBtn.closest(".code-wrap, .diagram-wrap");
+        const codeEl = wrap && wrap.querySelector("pre code");
+        if (codeEl) {
+          const text = codeEl.textContent || "";
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            ta.remove();
+          }
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => { copyBtn.textContent = orig; }, 1400);
+        }
       }
     });
 
+    // ---- Interactive Mermaid flowchart drag + node inspector ----
+    let dragState = null;
+
+    function svgClientToLocal(svg, clientX, clientY) {
+      const pt = svg.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      const ctm = svg.getScreenCTM();
+      return ctm ? pt.matrixTransform(ctm.inverse()) : { x: clientX, y: clientY };
+    }
+
+    function getNodeBox(nd) {
+      const x = parseFloat(nd.dataset.x) + parseFloat(nd.dataset.dx || "0");
+      const y = parseFloat(nd.dataset.y) + parseFloat(nd.dataset.dy || "0");
+      const w = parseFloat(nd.dataset.w);
+      const h = parseFloat(nd.dataset.h);
+      return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
+    }
+
+    function updateEdgesForSvg(svg) {
+      const boxes = new Map();
+      svg.querySelectorAll(".mfc-node").forEach((nd) => boxes.set(nd.dataset.nid, getNodeBox(nd)));
+      svg.querySelectorAll(".mfc-edge").forEach((el) => {
+        const b1 = boxes.get(el.dataset.from);
+        const b2 = boxes.get(el.dataset.to);
+        if (!b1 || !b2) return;
+        const dx = b2.cx - b1.cx;
+        const dy = b2.cy - b1.cy;
+        let x1 = b1.cx, y1 = b1.cy, x2 = b2.cx, y2 = b2.cy;
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          if (dx >= 0) { x1 = b1.x + b1.w; x2 = b2.x - 3; }
+          else { x1 = b1.x; x2 = b2.x + b2.w + 3; }
+        } else {
+          if (dy >= 0) { y1 = b1.y + b1.h; y2 = b2.y - 3; }
+          else { y1 = b1.y; y2 = b2.y + b2.h + 3; }
+        }
+        el.setAttribute("x1", x1.toFixed(1));
+        el.setAttribute("y1", y1.toFixed(1));
+        el.setAttribute("x2", x2.toFixed(1));
+        el.setAttribute("y2", y2.toFixed(1));
+      });
+      svg.querySelectorAll(".mfc-elbl").forEach((g) => {
+        const edge = svg.querySelector(`.mfc-edge[data-from="${CSS.escape(g.dataset.from)}"][data-to="${CSS.escape(g.dataset.to)}"]`);
+        if (!edge) return;
+        const mx = (parseFloat(edge.getAttribute("x1")) + parseFloat(edge.getAttribute("x2"))) / 2;
+        const my = (parseFloat(edge.getAttribute("y1")) + parseFloat(edge.getAttribute("y2"))) / 2;
+        const dx = mx - parseFloat(g.dataset.mx);
+        const dy = my - parseFloat(g.dataset.my);
+        g.setAttribute("transform", `translate(${dx.toFixed(1)}, ${dy.toFixed(1)})`);
+      });
+    }
+
+    function lookupFallbackDesc(wrap, label) {
+      const box = wrap.closest(".report-box");
+      if (!box) return "";
+      const norm = label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (!norm) return "";
+      for (const li of box.querySelectorAll("li")) {
+        const strong = li.querySelector("strong");
+        if (!strong) continue;
+        const key = strong.textContent.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+        if (key && (key.includes(norm) || norm.includes(key))) {
+          return li.textContent.replace(strong.textContent, "").replace(/^[\s:—–-]+/, "").trim();
+        }
+      }
+      return "";
+    }
+
+    function selectMermaidNode(wrap, svg, nd) {
+      const nid = nd.dataset.nid;
+      svg.querySelectorAll(".mfc-node").forEach((n) => n.classList.toggle("mfc-active", n === nd));
+      const inc = [];
+      const out = [];
+      const labels = new Map();
+      svg.querySelectorAll(".mfc-node").forEach((n) => labels.set(n.dataset.nid, n.dataset.label || n.dataset.nid));
+      svg.querySelectorAll(".mfc-edge").forEach((el) => {
+        const hit = el.dataset.from === nid || el.dataset.to === nid;
+        el.classList.toggle("mfc-edge-hi", hit);
+        el.classList.toggle("mfc-edge-dim", !hit);
+        if (el.dataset.to === nid) inc.push(labels.get(el.dataset.from) || el.dataset.from);
+        if (el.dataset.from === nid) out.push(labels.get(el.dataset.to) || el.dataset.to);
+      });
+      const info = wrap.querySelector(".diagram-info");
+      if (info) {
+        const rawLabel = nd.dataset.label || nid;
+        let title = rawLabel;
+        let desc = nd.dataset.desc || lookupFallbackDesc(wrap, rawLabel);
+        if (!desc && rawLabel.includes(":")) {
+          const colon = rawLabel.indexOf(":");
+          title = rawLabel.slice(0, colon).trim();
+          desc = rawLabel.slice(colon + 1).trim();
+        }
+        const connParts = [];
+        if (inc.length) connParts.push(`From: ${inc.join(", ")}`);
+        if (out.length) connParts.push(`To: ${out.join(", ")}`);
+        const body = desc ? ` — ${esc(desc)}` : (rawLabel.length > 38 ? "" : " — Click or drag to inspect connections.");
+        info.innerHTML = `<strong>${esc(title)}</strong>${body}${connParts.length ? `<span class="diag-conn">${esc(connParts.join("  ·  "))}</span>` : ""}`;
+      }
+    }
+
+    $("threadBox").addEventListener("pointerdown", (e) => {
+      const nd = e.target.closest(".mfc-node");
+      if (!nd) return;
+      const svg = nd.closest("svg.mfc-svg");
+      const wrap = nd.closest(".diagram-wrap");
+      if (!svg || !wrap) return;
+      e.preventDefault();
+      selectMermaidNode(wrap, svg, nd);
+      const pt = svgClientToLocal(svg, e.clientX, e.clientY);
+      dragState = {
+        svg,
+        nd,
+        startX: pt.x,
+        startY: pt.y,
+        origDx: parseFloat(nd.dataset.dx || "0"),
+        origDy: parseFloat(nd.dataset.dy || "0"),
+      };
+      if (nd.setPointerCapture) { try { nd.setPointerCapture(e.pointerId); } catch {} }
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!dragState) return;
+      const pt = svgClientToLocal(dragState.svg, e.clientX, e.clientY);
+      const dx = dragState.origDx + (pt.x - dragState.startX);
+      const dy = dragState.origDy + (pt.y - dragState.startY);
+      dragState.nd.dataset.dx = dx.toFixed(1);
+      dragState.nd.dataset.dy = dy.toFixed(1);
+      dragState.nd.setAttribute("transform", `translate(${dx.toFixed(1)}, ${dy.toFixed(1)})`);
+      updateEdgesForSvg(dragState.svg);
+    });
+
+    window.addEventListener("pointerup", () => { dragState = null; });
+    window.addEventListener("pointercancel", () => { dragState = null; });
+
+    $("vramSelect").addEventListener("change", () => {
+      localStorage.setItem("ra_vram_tier", $("vramSelect").value);
+      populateModelSelect();
+    });
+    $("modeSelect").addEventListener("change", () => {
+      localStorage.setItem("ra_output_mode", $("modeSelect").value);
+    });
     $("depthSelect").addEventListener("change", () => {
       $("customBar").classList.toggle("visible", $("depthSelect").value === "custom");
     });

@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .agent import ResearchAgent, load_session, session_path, session_to_markdown
-from .config import CUSTOM_LIMITS, DEPTH_PROFILES, ROOT_DIR, get_settings, match_installed_profiles
+from .config import CUSTOM_LIMITS, DEPTH_PROFILES, OUTPUT_MODES, ROOT_DIR, VRAM_TIERS, get_settings, match_installed_profiles
 from .llm import OllamaClient
 from .tools import searxng_health
 
@@ -46,6 +46,7 @@ class CustomDepth(BaseModel):
 class ResearchRequest(BaseModel):
     question: str
     depth: str = "standard"
+    output_mode: str = "report"
     custom: CustomDepth | None = None
     profile_id: str | None = None
     model: str | None = None
@@ -67,6 +68,7 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
     model = req.model or None
     num_ctx = None
     max_evidence_chars = None
+    think = False
     if req.profile_id:
         ollama_info = await OllamaClient(settings).health()
         profiles = match_installed_profiles(ollama_info.get("models", []))
@@ -75,11 +77,13 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
             model = chosen["model"]
             num_ctx = chosen["num_ctx"]
             max_evidence_chars = chosen["max_evidence_chars"]
+            think = bool(chosen.get("think", False))
     agent = ResearchAgent(
         settings,
         model=model,
         num_ctx=num_ctx,
         max_evidence_chars=max_evidence_chars,
+        think=think,
     )
     custom_dict = req.custom.model_dump(exclude_none=True) if req.custom else None
     try:
@@ -89,6 +93,7 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
             custom_config=custom_dict,
             include_workspace=req.include_workspace,
             session_id=req.session_id,
+            output_mode=req.output_mode,
         ):
             if ev.get("type") == "session":
                 job.session_id = ev.get("session_id")
@@ -126,6 +131,8 @@ async def health() -> dict:
         "ollama": ollama,
         "searxng": searx,
         "profiles": profiles,
+        "vram_tiers": list(VRAM_TIERS),
+        "output_modes": {k: v["label"] for k, v in OUTPUT_MODES.items()},
         "workspace_files": ws_files,
         "num_ctx": settings.ollama_num_ctx,
         "depth_profiles": DEPTH_PROFILES,

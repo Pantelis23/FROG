@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-from .config import Settings, resolve_profile
+from .config import OUTPUT_MODES, Settings, resolve_profile
 from .llm import OllamaClient, extract_json
 from .tools import SearchHit, SourceDoc, fetch_url, load_workspace_docs, web_search
 
@@ -74,10 +74,12 @@ class ResearchAgent:
         model: str | None = None,
         num_ctx: int | None = None,
         max_evidence_chars: int | None = None,
+        think: bool = False,
     ):
         self.settings = settings
         self.llm = OllamaClient(settings, model=model, num_ctx=num_ctx)
         self.max_evidence_chars = max_evidence_chars or settings.max_total_evidence_chars
+        self.think = think
 
     async def _plan_queries(
         self,
@@ -102,11 +104,16 @@ class ResearchAgent:
                     + "\n\n"
                 )
 
+        today = datetime.now().strftime("%Y-%m-%d")
+        year = today[:4]
         prompt = (
+            f"Current date: {today} (year {year}).\n"
             f"{ctx_block}"
             f"Break the user's current research question into {n_queries} concrete, diverse web search queries.\n"
             "If this is a follow-up question, resolve pronouns/references using the prior context and search "
             "specifically for the new details requested.\n"
+            f"When the user asks for 'latest', 'recent', 'current', or 'new' information, use {year} (or omit the year) "
+            "— NEVER use an outdated year like 2023 or 2024.\n"
             "Return ONLY a JSON object: {\"queries\": [\"query 1\", \"query 2\", ...]}.\n"
             "Keep each query concise (3-10 words), specific, and suitable for a search engine.\n\n"
             f"Current Question: {question}"
@@ -136,9 +143,13 @@ class ResearchAgent:
             f"[{s.index}] {s.title} ({s.url}): {s.content[:320].replace(chr(10), ' ')}"
             for s in sources[-10:]
         )
+        today = datetime.now().strftime("%Y-%m-%d")
+        year = today[:4]
         prompt = (
+            f"Current date: {today} (year {year}).\n"
             "Given the current research question and the sources gathered so far, identify what key facts, "
             "numbers, or counter-perspectives are still missing.\n"
+            f"If generating queries for 'latest' or 'recent' developments, use {year} — never outdated years like 2023/2024.\n"
             f"Return ONLY JSON: {{\"sufficient\": true/false, \"follow_up_queries\": [up to {n_queries} queries]}}.\n\n"
             f"Question: {question}\n\nSources so far:\n{summary}"
         )
@@ -218,7 +229,9 @@ class ResearchAgent:
             f"[{s.index}] Title: {s.title} | URL: {s.url} | Excerpt: {s.content[:500].replace(chr(10), ' ')}"
             for s in candidates
         )
+        today = datetime.now().strftime("%Y-%m-%d")
         prompt = (
+            f"Current date: {today}.\n"
             f"{ctx}Current question: {question}\n\n"
             "Inspect each candidate source. KEEP any source that is relevant to the topic, project, or entity "
             "(including About pages, GitHub repositories, documentation, profiles, or related ecosystem pages).\n"
@@ -289,6 +302,7 @@ class ResearchAgent:
         custom_config: dict[str, int] | None = None,
         include_workspace: bool = True,
         session_id: str | None = None,
+        output_mode: str = "report",
     ) -> AsyncIterator[dict[str, Any]]:
         profile = resolve_profile(depth, custom_config)
         chars_per_source = profile.get("chars_per_source", self.settings.max_chars_per_source)
@@ -447,10 +461,15 @@ class ResearchAgent:
 
         evidence = self._build_evidence_block(sources, turn_new_indices, chars_per_source)
         is_followup = len(session["turns"]) > 0
+        mode_key = output_mode if output_mode in OUTPUT_MODES else "report"
+        mode_instruction = OUTPUT_MODES[mode_key]["instruction"]
+        today = datetime.now().strftime("%Y-%m-%d")
         system_msg = (
-            "You are a rigorous local research assistant. Answer the user's question in clear, structured Markdown "
+            f"You are a rigorous local research assistant. Current date: {today}. "
+            "Answer the user's question in clear, structured Markdown "
             "using ONLY the provided sources (and prior turns in this research thread).\n"
             "Strict grounding rules:\n"
+            f"- Dates up to {today} are real current/past events, not future speculation.\n"
             "- Cite factual claims inline with bracketed numbers matching the source index, e.g. [1], [2].\n"
             "- NEVER conflate different people, organizations, or projects that merely share a first name or partial name. "
             "If a source appears to be about a different entity, IGNORE it completely.\n"
@@ -458,8 +477,8 @@ class ResearchAgent:
             "- If sources disagree or information is missing, state that explicitly—never fabricate or pad facts.\n"
             + (
                 "- This is a follow-up question: focus directly on answering the specific follow-up without repeating the entire initial report.\n"
-                if is_followup
-                else "- Organize with a short Executive Summary, clear section headings, and key takeaways.\n"
+                if is_followup and mode_key == "report"
+                else f"- Output format ({mode_key}): {mode_instruction}\n"
             )
             + "- Do NOT append a References list; the application displays the verified Sources automatically."
         )
@@ -476,7 +495,7 @@ class ResearchAgent:
         )
 
         chunks: list[str] = []
-        async for token in self.llm.stream_chat(messages, temperature=0.3):
+        async for token in self.llm.stream_chat(messages, temperature=0.3, think=self.think):
             chunks.append(token)
             yield {"type": "token", "text": token}
 
@@ -501,6 +520,7 @@ class ResearchAgent:
                 "new_source_indices": sorted(turn_new_indices),
                 "answer": answer_text,
                 "depth": depth,
+                "output_mode": mode_key,
                 "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
             }
         )
