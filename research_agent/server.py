@@ -62,6 +62,7 @@ class ResearchRequest(BaseModel):
     include_workspace: bool = True
     session_id: str | None = None
     fresh_fetch: bool = False
+    local_only: bool = False
 
 
 class ResynthesizeRequest(BaseModel):
@@ -125,6 +126,7 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
             session_id=req.session_id,
             output_mode=req.output_mode,
             fresh_fetch=req.fresh_fetch,
+            local_only=req.local_only,
         ):
             if ev.get("type") == "session":
                 job.session_id = ev.get("session_id")

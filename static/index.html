@@ -416,6 +416,34 @@
       cursor: pointer;
     }
     .fresh-bar button:hover { color: var(--text); border-color: var(--accent); }
+    .local-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s, color 0.15s;
+    }
+    .local-toggle:hover { border-color: var(--accent); color: var(--text); }
+    .local-toggle .lt-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .local-toggle.active {
+      border-color: var(--ok);
+      background: rgba(56, 193, 114, 0.14);
+      color: #a7f3d0;
+    }
+    .local-toggle.active .lt-dot { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
     .modal-bg {
       display: none;
       position: fixed;
@@ -841,6 +869,9 @@
           <option value="max">Max (3 rounds, 15 src)</option>
           <option value="custom">Custom...</option>
         </select>
+        <button class="local-toggle" id="localOnlyBtn" type="button" aria-pressed="false" title="Use ONLY local workspace/ files (offline mode, zero web search)">
+          <span class="lt-dot"></span><span>Local only</span>
+        </button>
         <button class="primary" id="runBtn">Research</button>
       </div>
       <div class="custom-bar" id="customBar">
@@ -901,6 +932,7 @@
     let currentSources = {};
     let allProfiles = [];
     let isRunning = false;
+    let isLocalOnly = localStorage.getItem("ra_local_only") === "1";
     let activeJobId = null;
     let activeStreamAbort = null;
 
@@ -2677,6 +2709,7 @@
           include_workspace: true,
           session_id: currentSessionId,
           fresh_fetch: $("freshFetchChk") ? $("freshFetchChk").checked : false,
+          local_only: isLocalOnly,
         }),
       });
       if (!res.ok) {
@@ -2723,6 +2756,29 @@
     }
 
     if ($("resynthBtn")) $("resynthBtn").onclick = resynthesizeSelected;
+    function syncLocalOnlyUi() {
+      const btn = $("localOnlyBtn");
+      if (!btn) return;
+      btn.classList.toggle("active", isLocalOnly);
+      btn.setAttribute("aria-pressed", isLocalOnly ? "true" : "false");
+      $("depthSelect").disabled = isLocalOnly;
+      $("depthSelect").style.opacity = isLocalOnly ? "0.45" : "1";
+      if (isLocalOnly) $("customBar").classList.remove("visible");
+      else if ($("depthSelect").value === "custom") $("customBar").classList.add("visible");
+      if (!currentSessionId) {
+        $("question").placeholder = isLocalOnly
+          ? "Ask about your local workspace/ files (offline mode)..."
+          : "Ask a research question...";
+      }
+    }
+    if ($("localOnlyBtn")) {
+      $("localOnlyBtn").onclick = () => {
+        isLocalOnly = !isLocalOnly;
+        localStorage.setItem("ra_local_only", isLocalOnly ? "1" : "0");
+        syncLocalOnlyUi();
+      };
+      syncLocalOnlyUi();
+    }
     if ($("clearCacheBtn")) {
       $("clearCacheBtn").onclick = async () => {
         const r = await fetch("/api/cache/clear", { method: "POST" });

@@ -458,6 +458,7 @@ class ResearchAgent:
         session_id: str | None = None,
         output_mode: str = "report",
         fresh_fetch: bool = False,
+        local_only: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
         profile = resolve_profile(depth, custom_config)
         chars_per_source = profile.get("chars_per_source", self.settings.max_chars_per_source)
@@ -497,7 +498,7 @@ class ResearchAgent:
         turn_queries: list[str] = []
 
         # 0. Load local workspace/ docs once on first turn (or any newly added files), ranked by BM25 for this question
-        if include_workspace:
+        if include_workspace or local_only:
             local_docs = load_workspace_docs(self.settings, start_index=len(sources) + 1, query=question)
             added_local = [d for d in local_docs if _canonical_url(d.url) not in seen_urls]
             for d in added_local:
@@ -513,9 +514,21 @@ class ResearchAgent:
                     "stage": "workspace",
                     "message": f"Loaded {len(added_local)} local file(s) from workspace/",
                 }
+            if local_only:
+                # Filter to local sources only so prior web sources in a mixed thread aren't used in local-only mode
+                sources = [s for s in sources if s.origin == "local"]
+                if sources:
+                    yield {
+                        "type": "sources",
+                        "backend": "local",
+                        "sources": [
+                            {"index": s.index, "title": s.title, "url": s.url, "origin": s.origin}
+                            for s in sources
+                        ],
+                    }
 
-        # 0.5 Fetch any explicit URLs or bare domains mentioned directly in the user's question
-        direct_urls = [u for u in _extract_urls(question) if _canonical_url(u) not in seen_urls]
+        # 0.5 Fetch any explicit URLs or bare domains mentioned directly in the user's question (skipped in local-only mode)
+        direct_urls = [] if local_only else [u for u in _extract_urls(question) if _canonical_url(u) not in seen_urls]
         if direct_urls:
             yield {
                 "type": "status",
@@ -558,127 +571,100 @@ class ResearchAgent:
                     ],
                 }
 
-        # 1. Plan initial queries (aware of prior turns)
-        yield {"type": "status", "stage": "plan", "message": "Planning search queries..."}
-        queries = await self._plan_queries(question, profile["queries"], history=session["turns"])
-        turn_queries.extend(queries)
-        yield {"type": "queries", "round": 1, "queries": queries}
+        if not local_only:
+            # 1. Plan initial queries (aware of prior turns)
+            yield {"type": "status", "stage": "plan", "message": "Planning search queries..."}
+            queries = await self._plan_queries(question, profile["queries"], history=session["turns"])
+            turn_queries.extend(queries)
+            yield {"type": "queries", "round": 1, "queries": queries}
 
-        # 2. Multi-round search + fetch
-        turn_budget = profile["max_sources"]
-        turn_collected = 0
-        total_rounds = profile["rounds"]
-        backend = "searxng"
+            # 2. Multi-round search + fetch
+            turn_budget = profile["max_sources"]
+            turn_collected = 0
+            total_rounds = profile["rounds"]
+            backend = "searxng"
 
-        for rnd in range(1, total_rounds + 1):
-            if rnd == 1:
-                round_queries = queries
-                round_cap = turn_budget if total_rounds == 1 else max(2, turn_budget - (total_rounds - 1) * 2)
-            else:
-                remaining = turn_budget - turn_collected
-                if remaining <= 0 or not sources:
-                    break
-                yield {
-                    "type": "status",
-                    "stage": "gap_check",
-                    "message": f"Checking evidence gaps (round {rnd}/{total_rounds})...",
-                }
-                round_queries, follow_urls = await self._gap_check_queries(
-                    question, sources, seen_urls, n_queries=min(2, profile["queries"])
-                )
-                if follow_urls:
+            for rnd in range(1, total_rounds + 1):
+                if rnd == 1:
+                    round_queries = queries
+                    round_cap = turn_budget if total_rounds == 1 else max(2, turn_budget - (total_rounds - 1) * 2)
+                else:
+                    remaining = turn_budget - turn_collected
+                    if remaining <= 0 or not sources:
+                        break
                     yield {
                         "type": "status",
-                        "stage": "fetch_direct",
-                        "message": f"Round {rnd}: following {len(follow_urls)} discovered link(s) directly...",
+                        "stage": "gap_check",
+                        "message": f"Checking evidence gaps (round {rnd}/{total_rounds})...",
                     }
-                    f_details = await asyncio.gather(
-                        *(fetch_page_detail(u, self.settings, fresh_fetch=fresh_fetch) for u in follow_urls)
+                    round_queries, follow_urls = await self._gap_check_queries(
+                        question, sources, seen_urls, n_queries=min(2, profile["queries"])
                     )
-                    for u, detail in zip(follow_urls, f_details):
-                        body = (detail.get("content") or "").strip()
-                        if len(body) < 40:
-                            continue
-                        final_url = detail.get("url") or u
-                        seen_urls.add(_canonical_url(u))
-                        seen_urls.add(_canonical_url(final_url))
-                        fp = _content_fingerprint(body)
-                        if fp in seen_hashes:
-                            continue
-                        seen_hashes.add(fp)
-                        doc = SourceDoc(
-                            index=len(sources) + 1,
-                            title=detail.get("title") or final_url,
-                            url=final_url,
-                            content=body,
-                            origin="direct",
-                            links=detail.get("links", []),
+                    if follow_urls:
+                        yield {
+                            "type": "status",
+                            "stage": "fetch_direct",
+                            "message": f"Round {rnd}: following {len(follow_urls)} discovered link(s) directly...",
+                        }
+                        f_details = await asyncio.gather(
+                            *(fetch_page_detail(u, self.settings, fresh_fetch=fresh_fetch) for u in follow_urls)
                         )
-                        sources.append(doc)
-                        turn_new_indices.add(doc.index)
-                        turn_collected += 1
-                    yield {
-                        "type": "sources",
-                        "backend": "direct",
-                        "sources": [
-                            {"index": s.index, "title": s.title, "url": s.url, "origin": s.origin}
-                            for s in sources
-                        ],
-                    }
-                if not round_queries:
-                    break
-                turn_queries.extend(round_queries)
-                yield {"type": "queries", "round": rnd, "queries": round_queries}
-                round_cap = remaining if rnd == total_rounds else max(1, remaining // 2)
+                        for u, detail in zip(follow_urls, f_details):
+                            body = (detail.get("content") or "").strip()
+                            if len(body) < 40:
+                                continue
+                            final_url = detail.get("url") or u
+                            seen_urls.add(_canonical_url(u))
+                            seen_urls.add(_canonical_url(final_url))
+                            fp = _content_fingerprint(body)
+                            if fp in seen_hashes:
+                                continue
+                            seen_hashes.add(fp)
+                            doc = SourceDoc(
+                                index=len(sources) + 1,
+                                title=detail.get("title") or final_url,
+                                url=final_url,
+                                content=body,
+                                origin="direct",
+                                links=detail.get("links", []),
+                            )
+                            sources.append(doc)
+                            turn_new_indices.add(doc.index)
+                            turn_collected += 1
+                        yield {
+                            "type": "sources",
+                            "backend": "direct",
+                            "sources": [
+                                {"index": s.index, "title": s.title, "url": s.url, "origin": s.origin}
+                                for s in sources
+                            ],
+                        }
+                    if not round_queries:
+                        break
+                    turn_queries.extend(round_queries)
+                    yield {"type": "queries", "round": rnd, "queries": round_queries}
+                    round_cap = remaining if rnd == total_rounds else max(1, remaining // 2)
 
-            yield {
-                "type": "status",
-                "stage": "search",
-                "message": f"Round {rnd}: searching ({len(round_queries)} queries) and reading pages...",
-            }
-            new_docs, _, backend = await self._search_and_fetch(
-                round_queries,
-                seen_urls,
-                start_index=len(sources) + 1,
-                max_new_sources=round_cap,
-                results_per_query=profile["results_per_query"],
-                chars_per_source=chars_per_source,
-                seen_hashes=seen_hashes,
-                fresh_fetch=fresh_fetch,
-            )
-            for d in new_docs:
-                sources.append(d)
-                turn_new_indices.add(d.index)
-            turn_collected += len(new_docs)
-
-            yield {
-                "type": "sources",
-                "backend": backend,
-                "sources": [
-                    {"index": s.index, "title": s.title, "url": s.url, "origin": s.origin}
-                    for s in sources
-                ],
-            }
-
-        # 2.5 Filter out wrong-entity / off-topic sources fetched during this turn
-        new_turn_docs = [s for s in sources if s.index in turn_new_indices]
-        if len(new_turn_docs) > 1:
-            yield {"type": "status", "stage": "filter", "message": "Verifying source relevance & entity match..."}
-            kept_new, dropped_cnt = await self._filter_sources(question, new_turn_docs, history=session["turns"])
-            if dropped_cnt > 0:
-                kept_ids = {s.index for s in kept_new}
-                sources = [s for s in sources if s.index not in turn_new_indices or s.index in kept_ids]
-                # Re-index only the newly added sources cleanly to keep contiguous numbering
-                base_count = len(sources) - len(kept_new)
-                turn_new_indices = set()
-                for offset, s in enumerate(kept_new, 1):
-                    s.index = base_count + offset
-                    turn_new_indices.add(s.index)
                 yield {
                     "type": "status",
-                    "stage": "filter",
-                    "message": f"Filtered out {dropped_cnt} off-topic / wrong-entity source(s).",
+                    "stage": "search",
+                    "message": f"Round {rnd}: searching ({len(round_queries)} queries) and reading pages...",
                 }
+                new_docs, _, backend = await self._search_and_fetch(
+                    round_queries,
+                    seen_urls,
+                    start_index=len(sources) + 1,
+                    max_new_sources=round_cap,
+                    results_per_query=profile["results_per_query"],
+                    chars_per_source=chars_per_source,
+                    seen_hashes=seen_hashes,
+                    fresh_fetch=fresh_fetch,
+                )
+                for d in new_docs:
+                    sources.append(d)
+                    turn_new_indices.add(d.index)
+                turn_collected += len(new_docs)
+
                 yield {
                     "type": "sources",
                     "backend": backend,
@@ -688,17 +674,54 @@ class ResearchAgent:
                     ],
                 }
 
+            # 2.5 Filter out wrong-entity / off-topic sources fetched during this turn
+            new_turn_docs = [s for s in sources if s.index in turn_new_indices]
+            if len(new_turn_docs) > 1:
+                yield {"type": "status", "stage": "filter", "message": "Verifying source relevance & entity match..."}
+                kept_new, dropped_cnt = await self._filter_sources(question, new_turn_docs, history=session["turns"])
+                if dropped_cnt > 0:
+                    kept_ids = {s.index for s in kept_new}
+                    sources = [s for s in sources if s.index not in turn_new_indices or s.index in kept_ids]
+                    # Re-index only the newly added sources cleanly to keep contiguous numbering
+                    base_count = len(sources) - len(kept_new)
+                    turn_new_indices = set()
+                    for offset, s in enumerate(kept_new, 1):
+                        s.index = base_count + offset
+                        turn_new_indices.add(s.index)
+                    yield {
+                        "type": "status",
+                        "stage": "filter",
+                        "message": f"Filtered out {dropped_cnt} off-topic / wrong-entity source(s).",
+                    }
+                    yield {
+                        "type": "sources",
+                        "backend": backend,
+                        "sources": [
+                            {"index": s.index, "title": s.title, "url": s.url, "origin": s.origin}
+                            for s in sources
+                        ],
+                    }
+
         # 3. Synthesize answer with conversation history + verified sources
         yield {
             "type": "status",
             "stage": "synthesize",
-            "message": f"Synthesizing answer from {len(sources)} source(s) using {self.llm.model}...",
+            "message": (
+                f"Synthesizing answer from {len(sources)} local file(s) using {self.llm.model} (offline mode)..."
+                if local_only
+                else f"Synthesizing answer from {len(sources)} source(s) using {self.llm.model}..."
+            ),
         }
 
         if not sources:
             fallback = (
-                "No web or local sources could be retrieved. Check that SearXNG "
-                f"(`{self.settings.searxng_url}`) or internet access is available."
+                "Local-only mode is enabled, but no files were found in `workspace/`. "
+                "Use **+ Add Files** on the left to attach PDFs, Markdown, text, or code files."
+                if local_only
+                else (
+                    "No web or local sources could be retrieved. Check that SearXNG "
+                    f"(`{self.settings.searxng_url}`) or internet access is available."
+                )
             )
             yield {"type": "token", "text": fallback}
             yield {"type": "done", "session_id": session["id"]}

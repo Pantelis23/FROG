@@ -305,6 +305,42 @@ def test_optional_dual_model_profiles_include_utility_in_label() -> None:
     assert agent.utility_llm.model == "qwen3-vl:4b-instruct-q8_0"
 
 
+def test_local_only_mode_makes_zero_network_calls() -> None:
+    """local_only=True uses only workspace/ files and never invokes web_search or fetch_page_detail."""
+    async def run() -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ws = tmp_path / "workspace"
+            rep = tmp_path / "reports"
+            cache = tmp_path / "cache"
+            ws.mkdir(); rep.mkdir(); cache.mkdir()
+            settings = Settings(reports_dir=rep, workspace_dir=ws, cache_dir=cache)
+            agent = ResearchAgent(settings, model="test-model")
+
+            # 1. Empty workspace -> helpful offline message, zero network calls
+            with patch("research_agent.agent.web_search", side_effect=AssertionError("web_search must not run")), \
+                 patch("research_agent.agent.fetch_page_detail", side_effect=AssertionError("fetch_page_detail must not run")):
+                evs = [ev async for ev in agent.run("Explain https://example.org", local_only=True)]
+                text = "".join(e.get("text", "") for e in evs if e.get("type") == "token")
+                assert "Local-only mode is enabled" in text
+
+            # 2. Populated workspace -> synthesizes strictly from local files with zero network calls
+            (ws / "spec.md").write_text("# Widget Spec\nMax clock is 3.2 GHz.", encoding="utf-8")
+
+            async def fake_stream(self, messages, **kw):
+                assert "3.2 GHz" in messages[-1]["content"]
+                yield "Widget max clock is 3.2 GHz [1]."
+
+            with patch("research_agent.agent.web_search", side_effect=AssertionError("web_search must not run")), \
+                 patch("research_agent.agent.fetch_page_detail", side_effect=AssertionError("fetch_page_detail must not run")), \
+                 patch("research_agent.llm.OllamaClient.stream_chat", new=fake_stream):
+                evs = [ev async for ev in agent.run("What is the max clock? https://example.org", local_only=True)]
+                text = "".join(e.get("text", "") for e in evs if e.get("type") == "token")
+                assert "3.2 GHz" in text
+
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     tests = [
         test_bm25_retrieves_middle_of_long_document,
@@ -314,6 +350,7 @@ if __name__ == "__main__":
         test_workspace_rag_bm25_ranking,
         test_resynthesize_and_grounding_endpoints,
         test_optional_dual_model_profiles_include_utility_in_label,
+        test_local_only_mode_makes_zero_network_calls,
     ]
     for fn in tests:
         fn()
