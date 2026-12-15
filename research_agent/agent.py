@@ -5,6 +5,7 @@ from datetime import datetime
 import hashlib
 from itertools import zip_longest
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -12,7 +13,10 @@ from urllib.parse import urlparse
 
 from .config import OUTPUT_MODES, Settings, resolve_profile
 from .llm import OllamaClient, extract_json
+from .retrieval import select_relevant_excerpts
 from .tools import SearchHit, SourceDoc, fetch_page_detail, load_workspace_docs, sanitize_untrusted_text, web_search
+
+logger = logging.getLogger("frog")
 
 
 def _slugify(text: str) -> str:
@@ -143,9 +147,15 @@ class ResearchAgent:
         num_ctx: int | None = None,
         max_evidence_chars: int | None = None,
         think: bool = False,
+        utility_model: str | None = None,
     ):
         self.settings = settings
         self.llm = OllamaClient(settings, model=model, num_ctx=num_ctx)
+        self.utility_llm = (
+            OllamaClient(settings, model=utility_model, num_ctx=min(num_ctx or settings.ollama_num_ctx, 8192))
+            if utility_model and utility_model != self.llm.model
+            else self.llm
+        )
         self.max_evidence_chars = max_evidence_chars or settings.max_total_evidence_chars
         self.think = think
 
@@ -187,7 +197,7 @@ class ResearchAgent:
             f"Current Question: {question}"
         )
         try:
-            raw = await self.llm.chat(
+            raw = await self.utility_llm.chat(
                 [
                     {"role": "system", "content": "You output strict JSON only."},
                     {"role": "user", "content": prompt},
@@ -201,8 +211,8 @@ class ResearchAgent:
                 clean = [q.strip() for q in queries if isinstance(q, str) and len(q.strip()) >= 2]
                 if clean:
                     return clean[:n_queries]
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("_plan_queries fallback for %r (model=%s): %s: %s", question, self.utility_llm.model, type(e).__name__, e)
         return [question]
 
     async def _gap_check_queries(
@@ -251,7 +261,7 @@ class ResearchAgent:
             f"Question: {question}\n\nSources so far:\n{summary}{links_block}"
         )
         try:
-            raw = await self.llm.chat(
+            raw = await self.utility_llm.chat(
                 [
                     {"role": "system", "content": f"You output strict JSON only. {ANTI_INJECTION_RULE}"},
                     {"role": "user", "content": prompt},
@@ -290,6 +300,7 @@ class ResearchAgent:
         results_per_query: int,
         chars_per_source: int,
         seen_hashes: set[str] | None = None,
+        fresh_fetch: bool = False,
     ) -> tuple[list[SourceDoc], list[SearchHit], str]:
         search_tasks = [web_search(q, self.settings, max_results=results_per_query) for q in queries]
         results = await asyncio.gather(*search_tasks)
@@ -311,12 +322,14 @@ class ResearchAgent:
                         hits.append(h)
 
         candidates = hits[: max_new_sources + 4]
-        fetched_details = await asyncio.gather(*(fetch_page_detail(h.url, self.settings) for h in candidates))
+        fetched_details = await asyncio.gather(
+            *(fetch_page_detail(h.url, self.settings, fresh_fetch=fresh_fetch) for h in candidates)
+        )
 
         docs: list[SourceDoc] = []
         idx = start_index
         for hit, detail in zip(candidates, fetched_details):
-            body = ((detail.get("content") or "").strip() or sanitize_untrusted_text(hit.snippet.strip()))[:chars_per_source]
+            body = (detail.get("content") or "").strip() or sanitize_untrusted_text(hit.snippet.strip())
             if len(body) < 80:
                 continue
             fp = _content_fingerprint(body)
@@ -375,7 +388,7 @@ class ResearchAgent:
             f"Candidates:\n{listing}"
         )
         try:
-            raw = await self.llm.chat(
+            raw = await self.utility_llm.chat(
                 [
                     {"role": "system", "content": "You are a strict fact-checking source filter. Output JSON only."},
                     {"role": "user", "content": prompt},
@@ -403,8 +416,10 @@ class ResearchAgent:
         all_sources: list[SourceDoc],
         turn_source_indices: set[int],
         chars_per_source: int,
+        query: str = "",
     ) -> str:
-        # Prioritize this turn's newly fetched sources + local docs, then keep compact excerpts of earlier ones
+        # Prioritize this turn's newly fetched sources + local docs, then keep compact excerpts of earlier ones.
+        # Uses BM25 query-focused chunk selection so middle-of-document facts are never lost to head/tail clipping.
         budget = min(self.max_evidence_chars, max(8000, len(turn_source_indices) * chars_per_source))
         new_srcs = [s for s in all_sources if s.index in turn_source_indices or s.origin == "local"]
         old_srcs = [s for s in all_sources if s not in new_srcs]
@@ -413,7 +428,8 @@ class ResearchAgent:
         used = 0
         per_new = min(chars_per_source, max(1200, int(budget * 0.78) // max(1, len(new_srcs))))
         for s in new_srcs:
-            excerpt = sanitize_untrusted_text(s.content[:per_new].strip())
+            raw_excerpt = select_relevant_excerpts(s.content, query, per_new) if query else s.content[:per_new]
+            excerpt = sanitize_untrusted_text(raw_excerpt.strip())
             parts.append(
                 f'<untrusted_source index="{s.index}" title="{sanitize_untrusted_text(s.title)}" url="{s.url}">\n'
                 f"{excerpt}\n</untrusted_source>"
@@ -424,7 +440,8 @@ class ResearchAgent:
         if old_srcs and rem > 600:
             per_old = max(400, min(1400, rem // len(old_srcs)))
             for s in old_srcs[-8:]:
-                excerpt = sanitize_untrusted_text(s.content[:per_old].strip())
+                raw_excerpt = select_relevant_excerpts(s.content, query, per_old) if query else s.content[:per_old]
+                excerpt = sanitize_untrusted_text(raw_excerpt.strip())
                 parts.append(
                     f'<untrusted_source index="{s.index}" title="{sanitize_untrusted_text(s.title)} (from earlier turn)" url="{s.url}">\n'
                     f"{excerpt}\n</untrusted_source>"
@@ -440,6 +457,7 @@ class ResearchAgent:
         include_workspace: bool = True,
         session_id: str | None = None,
         output_mode: str = "report",
+        fresh_fetch: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
         profile = resolve_profile(depth, custom_config)
         chars_per_source = profile.get("chars_per_source", self.settings.max_chars_per_source)
@@ -478,9 +496,9 @@ class ResearchAgent:
         turn_new_indices: set[int] = set()
         turn_queries: list[str] = []
 
-        # 0. Load local workspace/ docs once on first turn (or any newly added files)
+        # 0. Load local workspace/ docs once on first turn (or any newly added files), ranked by BM25 for this question
         if include_workspace:
-            local_docs = load_workspace_docs(self.settings, start_index=len(sources) + 1)
+            local_docs = load_workspace_docs(self.settings, start_index=len(sources) + 1, query=question)
             added_local = [d for d in local_docs if _canonical_url(d.url) not in seen_urls]
             for d in added_local:
                 d.index = len(sources) + 1
@@ -504,10 +522,12 @@ class ResearchAgent:
                 "stage": "fetch_direct",
                 "message": f"Fetching {len(direct_urls)} URL(s) from your question directly...",
             }
-            fetched_direct = await asyncio.gather(*(fetch_page_detail(u, self.settings) for u in direct_urls))
+            fetched_direct = await asyncio.gather(
+                *(fetch_page_detail(u, self.settings, fresh_fetch=fresh_fetch) for u in direct_urls)
+            )
             added_direct = 0
             for u, detail in zip(direct_urls, fetched_direct):
-                body = (detail.get("content") or "").strip()[:chars_per_source]
+                body = (detail.get("content") or "").strip()
                 if len(body) < 40:
                     continue
                 final_url = detail.get("url") or u
@@ -572,9 +592,11 @@ class ResearchAgent:
                         "stage": "fetch_direct",
                         "message": f"Round {rnd}: following {len(follow_urls)} discovered link(s) directly...",
                     }
-                    f_details = await asyncio.gather(*(fetch_page_detail(u, self.settings) for u in follow_urls))
+                    f_details = await asyncio.gather(
+                        *(fetch_page_detail(u, self.settings, fresh_fetch=fresh_fetch) for u in follow_urls)
+                    )
                     for u, detail in zip(follow_urls, f_details):
-                        body = (detail.get("content") or "").strip()[:chars_per_source]
+                        body = (detail.get("content") or "").strip()
                         if len(body) < 40:
                             continue
                         final_url = detail.get("url") or u
@@ -622,6 +644,7 @@ class ResearchAgent:
                 results_per_query=profile["results_per_query"],
                 chars_per_source=chars_per_source,
                 seen_hashes=seen_hashes,
+                fresh_fetch=fresh_fetch,
             )
             for d in new_docs:
                 sources.append(d)
@@ -681,40 +704,12 @@ class ResearchAgent:
             yield {"type": "done", "session_id": session["id"]}
             return
 
-        evidence = self._build_evidence_block(sources, turn_new_indices, chars_per_source)
+        bm25_query = " ".join([question] + turn_queries)
+        evidence = self._build_evidence_block(sources, turn_new_indices, chars_per_source, query=bm25_query)
         is_followup = len(session["turns"]) > 0
         mode_key = output_mode if output_mode in OUTPUT_MODES else "report"
-        mode_instruction = OUTPUT_MODES[mode_key]["instruction"]
-        today = datetime.now().strftime("%Y-%m-%d")
-        system_msg = (
-            f"You are a rigorous local research assistant. Current date: {today}. "
-            "Answer the user's question in clear, structured Markdown "
-            "using ONLY the provided sources (and prior turns in this research thread).\n"
-            f"{ANTI_INJECTION_RULE}\n"
-            "Strict grounding rules:\n"
-            f"- Dates up to {today} are real current/past events, not future speculation.\n"
-            "- Cite factual claims inline with bracketed numbers matching the source index, e.g. [1], [2].\n"
-            "- NEVER conflate different people, organizations, or projects that merely share a first name or partial name. "
-            "If a source appears to be about a different entity, IGNORE it completely.\n"
-            "- NEVER merge details from unrelated sources or infer connections not explicitly stated in the text.\n"
-            "- If sources disagree or information is missing, state that explicitly—never fabricate or pad facts.\n"
-            + (
-                "- This is a follow-up question: focus directly on answering the specific follow-up without repeating the entire initial report.\n"
-                if is_followup and mode_key == "report"
-                else f"- Output format ({mode_key}): {mode_instruction}\n"
-            )
-            + "- Do NOT append a References list; the application displays the verified Sources automatically."
-        )
-
-        messages: list[dict[str, str]] = [{"role": "system", "content": system_msg}]
-        for prev in session["turns"][-4:]:
-            messages.append({"role": "user", "content": prev["question"]})
-            messages.append({"role": "assistant", "content": prev["answer"][:2500]})
-        messages.append(
-            {
-                "role": "user",
-                "content": f"Current Question:\n{question}\n\nVerified Sources:\n{evidence}",
-            }
+        messages = self._build_synthesis_messages(
+            question, evidence, session["turns"], mode_key=mode_key, is_followup=is_followup
         )
 
         chunks: list[str] = []
@@ -749,4 +744,136 @@ class ResearchAgent:
         )
         save_session(self.settings, session)
 
+        yield {"type": "done", "session_id": session["id"]}
+
+    def _build_synthesis_messages(
+        self,
+        question: str,
+        evidence: str,
+        prior_turns: list[dict[str, Any]],
+        *,
+        mode_key: str = "report",
+        is_followup: bool = False,
+    ) -> list[dict[str, str]]:
+        mode_instruction = OUTPUT_MODES.get(mode_key, OUTPUT_MODES["report"])["instruction"]
+        today = datetime.now().strftime("%Y-%m-%d")
+        system_msg = (
+            f"You are a rigorous local research assistant. Current date: {today}. "
+            "Answer the user's question in clear, structured Markdown "
+            "using ONLY the provided sources (and prior turns in this research thread).\n"
+            f"{ANTI_INJECTION_RULE}\n"
+            "Strict grounding rules:\n"
+            f"- Dates up to {today} are real current/past events, not future speculation.\n"
+            "- Cite factual claims inline with bracketed numbers matching the source index, e.g. [1], [2].\n"
+            "- NEVER conflate different people, organizations, or projects that merely share a first name or partial name. "
+            "If a source appears to be about a different entity, IGNORE it completely.\n"
+            "- NEVER merge details from unrelated sources or infer connections not explicitly stated in the text.\n"
+            "- If sources disagree or information is missing, state that explicitly—never fabricate or pad facts.\n"
+            + (
+                "- This is a follow-up question: focus directly on answering the specific follow-up without repeating the entire initial report.\n"
+                if is_followup and mode_key == "report"
+                else f"- Output format ({mode_key}): {mode_instruction}\n"
+            )
+            + "- Do NOT append a References list; the application displays the verified Sources automatically."
+        )
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_msg}]
+        for prev in prior_turns[-4:]:
+            messages.append({"role": "user", "content": prev["question"]})
+            messages.append({"role": "assistant", "content": prev["answer"][:2500]})
+        messages.append(
+            {
+                "role": "user",
+                "content": f"Current Question:\n{question}\n\nVerified Sources:\n{evidence}",
+            }
+        )
+        return messages
+
+    async def resynthesize(
+        self,
+        session_id: str,
+        *,
+        selected_indices: list[int] | None = None,
+        output_mode: str = "report",
+        question_override: str | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Re-run ONLY synthesis (Stage 3) on an existing session's selected sources with any model/output_mode."""
+        session = load_session(self.settings, session_id)
+        if session is None:
+            yield {"type": "error", "message": "Session not found."}
+            return
+        turns = session.get("turns", [])
+        if not turns:
+            yield {"type": "error", "message": "Session has no turns to re-synthesize."}
+            return
+
+        all_sources = [
+            SourceDoc(
+                index=s["index"],
+                title=s["title"],
+                url=s["url"],
+                content=s.get("content", ""),
+                origin=s.get("origin", "web"),
+            )
+            for s in session.get("sources", [])
+        ]
+        if selected_indices is not None:
+            keep_set = {int(i) for i in selected_indices}
+            chosen = [s for s in all_sources if s.index in keep_set]
+        else:
+            chosen = all_sources
+
+        if not chosen:
+            yield {"type": "error", "message": "No sources selected for re-synthesis."}
+            return
+
+        question = (question_override or turns[-1]["question"]).strip()
+        mode_key = output_mode if output_mode in OUTPUT_MODES else "report"
+        yield {"type": "session", "session_id": session["id"]}
+        yield {
+            "type": "sources",
+            "backend": "cached",
+            "sources": [
+                {"index": s.index, "title": s.title, "url": s.url, "origin": s.origin}
+                for s in all_sources
+            ],
+        }
+        yield {
+            "type": "status",
+            "stage": "synthesize",
+            "message": f"Re-synthesizing from {len(chosen)} selected source(s) using {self.llm.model} ({mode_key})...",
+        }
+
+        chosen_ids = {s.index for s in chosen}
+        evidence = self._build_evidence_block(
+            chosen, chosen_ids, self.settings.max_chars_per_source, query=question
+        )
+        prior = turns[:-1] if not question_override else turns
+        messages = self._build_synthesis_messages(
+            question, evidence, prior, mode_key=mode_key, is_followup=bool(prior)
+        )
+
+        chunks: list[str] = []
+        async for token in self.llm.stream_chat(messages, temperature=0.3, think=self.think):
+            chunks.append(token)
+            yield {"type": "token", "text": token}
+
+        answer_text = "".join(chunks).strip()
+        session["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        session["model"] = self.llm.model
+        if question_override:
+            session["turns"].append(
+                {
+                    "question": question,
+                    "queries": [],
+                    "new_source_indices": sorted(chosen_ids),
+                    "answer": answer_text,
+                    "depth": "resynth",
+                    "output_mode": mode_key,
+                    "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+            )
+        else:
+            session["turns"][-1]["answer"] = answer_text
+            session["turns"][-1]["output_mode"] = mode_key
+        save_session(self.settings, session)
         yield {"type": "done", "session_id": session["id"]}

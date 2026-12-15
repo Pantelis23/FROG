@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import json
+import logging
 from pathlib import Path
 import re
 from typing import Any, AsyncIterator
 import uuid
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
@@ -15,11 +18,15 @@ from pydantic import BaseModel
 from .agent import ResearchAgent, load_session, session_path, session_to_markdown
 from .config import CUSTOM_LIMITS, DEPTH_PROFILES, OUTPUT_MODES, ROOT_DIR, VRAM_TIERS, get_settings, match_installed_profiles
 from .llm import OllamaClient
-from .tools import searxng_health
+from .retrieval import find_best_support_snippet
+from .tools import clear_cache, searxng_health
 
 app = FastAPI(title="Local Research Agent")
 STATIC_INDEX = ROOT_DIR / "static" / "index.html"
-ALLOWED_EXTS = {".pdf", ".md", ".txt", ".csv", ".json"}
+ALLOWED_EXTS = {
+    ".pdf", ".md", ".txt", ".csv", ".json",
+    ".py", ".c", ".h", ".cpp", ".rs", ".js", ".ts", ".kr", ".yaml", ".yml", ".toml",
+}
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 
 
@@ -54,6 +61,20 @@ class ResearchRequest(BaseModel):
     model: str | None = None
     include_workspace: bool = True
     session_id: str | None = None
+    fresh_fetch: bool = False
+
+
+class ResynthesizeRequest(BaseModel):
+    session_id: str
+    selected_indices: list[int] | None = None
+    output_mode: str = "report"
+    profile_id: str | None = None
+    model: str | None = None
+
+
+class GroundingRequest(BaseModel):
+    source_index: int
+    sentence: str
 
 
 def _list_workspace_files() -> list[dict[str, Any]]:
@@ -65,28 +86,35 @@ def _list_workspace_files() -> list[dict[str, Any]]:
     return files
 
 
-async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
-    settings = get_settings()
-    model = req.model or None
+async def _resolve_agent(settings, profile_id: str | None, model: str | None) -> ResearchAgent:
+    chosen_model = model or None
     num_ctx = None
     max_evidence_chars = None
     think = False
-    if req.profile_id:
+    utility_model = None
+    if profile_id:
         ollama_info = await OllamaClient(settings).health()
         profiles = match_installed_profiles(ollama_info.get("models", []))
-        chosen = next((p for p in profiles if p["id"] == req.profile_id), None)
+        chosen = next((p for p in profiles if p["id"] == profile_id), None)
         if chosen:
-            model = chosen["model"]
+            chosen_model = chosen["model"]
             num_ctx = chosen["num_ctx"]
             max_evidence_chars = chosen["max_evidence_chars"]
             think = bool(chosen.get("think", False))
-    agent = ResearchAgent(
+            utility_model = chosen.get("utility_model") or None
+    return ResearchAgent(
         settings,
-        model=model,
+        model=chosen_model,
         num_ctx=num_ctx,
         max_evidence_chars=max_evidence_chars,
         think=think,
+        utility_model=utility_model,
     )
+
+
+async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
+    settings = get_settings()
+    agent = await _resolve_agent(settings, req.profile_id, req.model)
     custom_dict = req.custom.model_dump(exclude_none=True) if req.custom else None
     try:
         async for ev in agent.run(
@@ -95,6 +123,40 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
             custom_config=custom_dict,
             include_workspace=req.include_workspace,
             session_id=req.session_id,
+            output_mode=req.output_mode,
+            fresh_fetch=req.fresh_fetch,
+        ):
+            if ev.get("type") == "session":
+                job.session_id = ev.get("session_id")
+            async with job.cond:
+                job.events.append(ev)
+                job.cond.notify_all()
+    except asyncio.CancelledError:
+        job.cancelled = True
+        async with job.cond:
+            job.events.append({"type": "stopped", "message": "Stopped by user."})
+            job.cond.notify_all()
+    except Exception as e:
+        async with job.cond:
+            job.events.append({"type": "error", "message": str(e)})
+            job.cond.notify_all()
+    finally:
+        async with job.cond:
+            job.done = True
+            job.cond.notify_all()
+        if len(JOBS) > 30:
+            for old_id in list(JOBS.keys())[:-30]:
+                if JOBS[old_id].done:
+                    JOBS.pop(old_id, None)
+
+
+async def _run_resynth_job(job: ResearchJob, req: ResynthesizeRequest) -> None:
+    settings = get_settings()
+    agent = await _resolve_agent(settings, req.profile_id, req.model)
+    try:
+        async for ev in agent.resynthesize(
+            req.session_id,
+            selected_indices=req.selected_indices,
             output_mode=req.output_mode,
         ):
             if ev.get("type") == "session":
@@ -115,7 +177,6 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
         async with job.cond:
             job.done = True
             job.cond.notify_all()
-        # Keep only the 30 most recent completed jobs in memory
         if len(JOBS) > 30:
             for old_id in list(JOBS.keys())[:-30]:
                 if JOBS[old_id].done:
@@ -263,6 +324,46 @@ async def download_session(session_id: str) -> PlainTextResponse:
 
 
 MAX_QUESTION_CHARS = 8000
+
+
+@app.post("/api/cache/clear")
+async def clear_fetch_cache() -> dict:
+    settings = get_settings()
+    removed = clear_cache(settings)
+    return {"cleared": removed}
+
+
+@app.post("/api/sessions/{session_id}/grounding")
+async def get_citation_grounding(session_id: str, req: GroundingRequest) -> dict:
+    settings = get_settings()
+    session = load_session(settings, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    for s in session.get("sources", []):
+        if s.get("index") == req.source_index:
+            snippet, score = find_best_support_snippet(req.sentence[:600], s.get("content", ""))
+            return {
+                "index": req.source_index,
+                "title": s.get("title", ""),
+                "url": s.get("url", ""),
+                "snippet": snippet,
+                "score": score,
+            }
+    raise HTTPException(status_code=404, detail="Source not found")
+
+
+@app.post("/api/research/resynthesize")
+async def start_resynthesize_job(req: ResynthesizeRequest) -> dict:
+    settings = get_settings()
+    session = load_session(settings, req.session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    job_id = uuid.uuid4().hex[:12]
+    q = (session.get("turns") or [{}])[-1].get("question", "Re-synthesize")
+    job = ResearchJob(job_id=job_id, question=q, session_id=req.session_id)
+    JOBS[job_id] = job
+    job.task = asyncio.create_task(_run_resynth_job(job, req))
+    return {"job_id": job_id}
 
 
 @app.post("/api/research/start")

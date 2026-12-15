@@ -17,6 +17,10 @@ server:
   image_proxy: false
   public_instance: false
 
+outgoing:
+  request_timeout: 3.5
+  max_request_timeout: 5.0
+
 engines:
   - name: wikipedia
     disabled: false
@@ -34,6 +38,10 @@ engines:
     disabled: true
   - name: google
     disabled: true
+  - name: google scholar
+    disabled: true
+  - name: google cse
+    disabled: true
   - name: bing
     disabled: true
   - name: brave
@@ -41,4 +49,10 @@ engines:
   - name: qwant
     disabled: true
   - name: startpage
+    disabled: true
+  - name: europepmc
+    disabled: true
+  - name: pubmed
+    disabled: true
+  - name: openairedatasets
     disabled: true

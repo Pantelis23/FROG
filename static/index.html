@@ -354,6 +354,68 @@
       cursor: pointer;
     }
     .cite:hover { background: var(--accent); color: #fff !important; }
+    .cite-warn {
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5 !important;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      cursor: help;
+    }
+    .cite-popover {
+      position: fixed;
+      z-index: 2500;
+      max-width: 380px;
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text);
+      pointer-events: none;
+      display: none;
+    }
+    .cite-popover .cp-head { font-weight: 600; color: var(--accent); margin-bottom: 4px; font-size: 11.5px; }
+    .cite-popover .cp-snip { color: #cfd6e6; font-style: italic; }
+    .cite-popover .cp-meta { margin-top: 5px; font-size: 10.5px; color: var(--muted); }
+    .src-check { accent-color: var(--accent); cursor: pointer; margin-right: 4px; flex-shrink: 0; }
+    .src-actions {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .src-actions.visible { display: flex; flex-wrap: wrap; }
+    .src-actions button {
+      padding: 4px 10px;
+      font-size: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .src-actions button:hover { border-color: var(--accent); color: var(--accent); }
+    .fresh-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .fresh-bar label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+    .fresh-bar button {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .fresh-bar button:hover { color: var(--text); border-color: var(--accent); }
     .modal-bg {
       display: none;
       position: fixed;
@@ -804,14 +866,23 @@
     <div class="content" id="scrollArea">
       <div class="session-bar" id="sessionBar">
         <span id="sessionMeta"></span>
-        <a id="downloadLink" href="#" style="color:var(--accent);text-decoration:none">Download .md</a>
+        <div class="fresh-bar">
+          <label title="Bypass 6-hour page cache and re-fetch live pages"><input type="checkbox" id="freshFetchChk" /> Fresh fetch</label>
+          <button type="button" id="clearCacheBtn" title="Clear all cached web fetches">Clear cache</button>
+          <a id="downloadLink" href="#" style="color:var(--accent);text-decoration:none">Download .md</a>
+        </div>
       </div>
 
       <div class="trace" id="traceBox">
         <div id="statusLine">Idle</div>
         <div class="pill-row" id="queryPills"></div>
         <div class="sources-grid" id="sourcesGrid"></div>
+        <div class="src-actions" id="resynthBar">
+          <span id="srcSelCount"></span>
+          <button type="button" id="resynthBtn" title="Re-run synthesis on checked sources using current model &amp; output mode (no re-search)">Re-synthesize selected</button>
+        </div>
       </div>
+      <div class="cite-popover" id="citePopover"></div>
 
       <div class="thread" id="threadBox">
         <div class="report-box">
@@ -1688,14 +1759,14 @@
       // 5. HTML-escape all remaining plain text
       s = esc(s);
 
-      // 6. Emphasis & strikethrough
+      // 6. Emphasis & strikethrough (CommonMark-style: no spaces right inside * / ** / _ delimiters so "2 * 3 * 4" stays literal)
       s = s
-        .replace(/\*\*\*([^*\n]+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-        .replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
-        .replace(/(^|[^\w])__([^_\n]+?)__(?=[^\w]|$)/g, "$1<strong>$2</strong>")
-        .replace(/\*([^*\n]+?)\*/g, "<em>$1</em>")
-        .replace(/(^|[^\w])_([^_\n]+?)_(?=[^\w]|$)/g, "$1<em>$2</em>")
-        .replace(/~~([^~\n]+?)~~/g, "<del>$1</del>");
+        .replace(/\*\*\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*\*\*/g, "<strong><em>$1</em></strong>")
+        .replace(/\*\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^\w])__([^\s_\n](?:[^_\n]*?[^\s_\n])?)__(?=[^\w]|$)/g, "$1<strong>$2</strong>")
+        .replace(/\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*/g, "<em>$1</em>")
+        .replace(/(^|[^\w])_([^\s_\n](?:[^_\n]*?[^\s_\n])?)_(?=[^\w]|$)/g, "$1<em>$2</em>")
+        .replace(/~~([^\s~\n](?:[^~\n]*?[^\s~\n])?)~~/g, "<del>$1</del>");
 
       // 7. Inline [1] or [1, 2] citations into clickable source badges
       if (allowLinks) {
@@ -1705,12 +1776,17 @@
             .map((part) => {
               const idx = parseInt(part.trim(), 10);
               const src = currentSources[idx];
-              if (!src) return `[${idx}]`;
+              if (!src) {
+                if (Object.keys(currentSources).length > 0) {
+                  return `<span class="cite cite-warn" title="Unverified citation: source [${idx}] does not exist in this session">[${idx}?]</span>`;
+                }
+                return `[${idx}]`;
+              }
               const tip = esc(`${src.title} — ${src.url}`);
               if (src.origin === "local" || !/^https?:\/\//i.test(String(src.url || ""))) {
-                return `<a class="cite" href="#" data-cite="${idx}" title="${tip}">[${idx}]</a>`;
+                return `<a class="cite" href="#" data-cite="${idx}" data-cite-idx="${idx}" title="${tip}">[${idx}]</a>`;
               }
-              return `<a class="cite" href="${esc(src.url)}" target="_blank" rel="noopener" title="${tip}">[${idx}]</a>`;
+              return `<a class="cite" href="${esc(src.url)}" data-cite-idx="${idx}" target="_blank" rel="noopener" title="${tip}">[${idx}]</a>`;
             })
             .join("");
         });
@@ -1920,49 +1996,59 @@
         if (/^ {0,3}\$\$/.test(line)) {
           const rest = line.replace(/^ {0,3}\$\$/, "");
           const sameLineEnd = rest.indexOf("$$");
-          if (sameLineEnd !== -1 && rest.slice(sameLineEnd + 2).trim() === "") {
+          if (sameLineEnd !== -1) {
             out.push(renderLatex(rest.slice(0, sameLineEnd).trim(), true));
+            const trailing = rest.slice(sameLineEnd + 2).trim();
+            if (trailing) out.push(`<p>${inlineMd(trailing)}</p>`);
             i++;
             continue;
           }
           const body = [];
           if (rest.trim()) body.push(rest);
           i++;
+          let trailingAfter = "";
           while (i < lines.length) {
             const endIdx = lines[i].indexOf("$$");
             if (endIdx !== -1) {
               const before = lines[i].slice(0, endIdx);
               if (before.trim()) body.push(before);
+              trailingAfter = lines[i].slice(endIdx + 2).trim();
               i++;
               break;
             }
             body.push(lines[i++]);
           }
           out.push(renderLatex(body.join("\n").trim(), true));
+          if (trailingAfter) out.push(`<p>${inlineMd(trailingAfter)}</p>`);
           continue;
         }
         if (/^ {0,3}\\\[/.test(line)) {
           const rest = line.replace(/^ {0,3}\\\[/, "");
           const sameLineEnd = rest.indexOf("\\]");
-          if (sameLineEnd !== -1 && rest.slice(sameLineEnd + 2).trim() === "") {
+          if (sameLineEnd !== -1) {
             out.push(renderLatex(rest.slice(0, sameLineEnd).trim(), true));
+            const trailing = rest.slice(sameLineEnd + 2).trim();
+            if (trailing) out.push(`<p>${inlineMd(trailing)}</p>`);
             i++;
             continue;
           }
           const body = [];
           if (rest.trim()) body.push(rest);
           i++;
+          let trailingAfter = "";
           while (i < lines.length) {
             const endIdx = lines[i].indexOf("\\]");
             if (endIdx !== -1) {
               const before = lines[i].slice(0, endIdx);
               if (before.trim()) body.push(before);
+              trailingAfter = lines[i].slice(endIdx + 2).trim();
               i++;
               break;
             }
             body.push(lines[i++]);
           }
           out.push(renderLatex(body.join("\n").trim(), true));
+          if (trailingAfter) out.push(`<p>${inlineMd(trailingAfter)}</p>`);
           continue;
         }
 
@@ -1989,7 +2075,7 @@
           while (i < lines.length && /^ {0,3}>\s?/.test(lines[i])) {
             bqLines.push(lines[i++].replace(/^ {0,3}>\s?/, ""));
           }
-          out.push(`<blockquote>${renderMarkdown(bqLines.join("\n"))}</blockquote>`);
+          out.push(`<blockquote>${renderMarkdown(bqLines.join("\n"), inThink)}</blockquote>`);
           continue;
         }
 
@@ -2017,6 +2103,7 @@
         if (lm) {
           const parseList = (baseIndent, listTag) => {
             const items = [];
+            let startNum = null;
             while (i < lines.length) {
               const m = isListLine(lines[i]);
               if (!m) break;
@@ -2031,11 +2118,38 @@
                 else items.push(subHtml);
                 continue;
               }
+              if (listTag === "ol" && startNum === null) {
+                const n = parseInt(m[3], 10);
+                if (!Number.isNaN(n) && n >= 0) startNum = n;
+              }
               let itemHtml = inlineMd(m[4]);
               i++;
-              // Consume indented continuation lines (paragraphs or $$...$$ inside list items)
+              // Consume indented continuation lines (paragraphs, fenced code blocks, sub-lists, or $$...$$)
               while (i < lines.length) {
-                if (lines[i].trim() === "") break;
+                if (lines[i].trim() === "") {
+                  let peek = i + 1;
+                  while (peek < lines.length && lines[peek].trim() === "") peek++;
+                  if (peek >= lines.length) break;
+                  const peekM = isListLine(lines[peek]);
+                  if (peekM) {
+                    const peekIndent = peekM[1].replace(/\t/g, "    ").length;
+                    if (peekIndent > baseIndent) {
+                      i = peek;
+                      continue;
+                    }
+                    const peekTag = peekM[3] ? "ol" : "ul";
+                    if (peekIndent === baseIndent && peekTag === listTag) {
+                      i = peek;
+                    }
+                    break;
+                  }
+                  const peekContIndent = lines[peek].match(/^(\s*)/)[1].replace(/\t/g, "    ").length;
+                  if (peekContIndent > baseIndent) {
+                    i = peek;
+                    continue;
+                  }
+                  break;
+                }
                 const nextM = isListLine(lines[i]);
                 if (nextM) {
                   const nextIndent = nextM[1].replace(/\t/g, "    ").length;
@@ -2048,6 +2162,23 @@
                 const contIndent = lines[i].match(/^(\s*)/)[1].replace(/\t/g, "    ").length;
                 if (contIndent <= baseIndent) break;
                 const contTrim = lines[i].trim();
+                const subFenceM = /^(`{3,}|~{3,})(.*)$/.exec(contTrim);
+                if (subFenceM) {
+                  const fChar = subFenceM[1][0];
+                  const fLen = subFenceM[1].length;
+                  const fLang = subFenceM[2].trim().split(/\s+/)[0];
+                  const fCloseRe = new RegExp(`^\\s*${fChar}{${fLen},}\\s*$`);
+                  const fCode = [];
+                  i++;
+                  while (i < lines.length && !fCloseRe.test(lines[i])) {
+                    // Strip up to contIndent leading spaces
+                    fCode.push(lines[i].replace(new RegExp(`^ {0,${contIndent}}`), ""));
+                    i++;
+                  }
+                  if (i < lines.length) i++;
+                  itemHtml += renderCodeBlock(fCode.join("\n"), fLang, inThink);
+                  continue;
+                }
                 if (contTrim.startsWith("$$") || contTrim.startsWith("\\[")) {
                   const isBrack = contTrim.startsWith("\\[");
                   const closeTok = isBrack ? "\\]" : "$$";
@@ -2078,7 +2209,8 @@
               }
               items.push(`<li>${itemHtml}</li>`);
             }
-            return `<${listTag}>${items.join("")}</${listTag}>`;
+            const openTag = listTag === "ol" && startNum !== null && startNum !== 1 ? `<ol start="${startNum}">` : `<${listTag}>`;
+            return `${openTag}${items.join("")}</${listTag}>`;
           };
           const baseIndent = lm[1].replace(/\t/g, "    ").length;
           out.push(parseList(baseIndent, lm[3] ? "ol" : "ul"));
@@ -2127,6 +2259,13 @@
       }
     }
 
+    function updateSourceSelCount() {
+      const checks = document.querySelectorAll("#sourcesGrid .src-check");
+      const checked = [...checks].filter((c) => c.checked).length;
+      if ($("srcSelCount")) $("srcSelCount").textContent = `${checked}/${checks.length} sources selected`;
+      if ($("resynthBar")) $("resynthBar").classList.toggle("visible", checks.length > 0 && !!currentSessionId && !isRunning);
+    }
+
     function renderSources(sources) {
       currentSources = {};
       $("sourcesGrid").innerHTML = "";
@@ -2134,6 +2273,13 @@
         currentSources[s.index] = s;
         const card = document.createElement("div");
         card.className = "src-card";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.className = "src-check";
+        chk.checked = true;
+        chk.dataset.srcIdx = String(s.index);
+        chk.title = "Include this source when re-synthesizing";
+        chk.onchange = updateSourceSelCount;
         const a = document.createElement("a");
         a.className = "src-link";
         if (s.origin === "local" || !/^https?:\/\//i.test(String(s.url || ""))) {
@@ -2152,10 +2298,12 @@
         btn.textContent = "excerpt";
         btn.title = "Inspect exact text the agent read";
         btn.onclick = () => openSourceModal(s.index);
+        card.appendChild(chk);
         card.appendChild(a);
         card.appendChild(btn);
         $("sourcesGrid").appendChild(card);
       }
+      updateSourceSelCount();
     }
 
     function renderWorkspaceFiles(files) {
@@ -2528,6 +2676,7 @@
           profile_id: profileId,
           include_workspace: true,
           session_id: currentSessionId,
+          fresh_fetch: $("freshFetchChk") ? $("freshFetchChk").checked : false,
         }),
       });
       if (!res.ok) {
@@ -2538,7 +2687,100 @@
       const { job_id } = await res.json();
       localStorage.setItem("ra_active_job", JSON.stringify({ job_id, question: q }));
       await attachToJob(job_id, q);
+      updateSourceSelCount();
     }
+
+    async function resynthesizeSelected() {
+      if (isRunning || !currentSessionId) return;
+      const selected = [...document.querySelectorAll("#sourcesGrid .src-check")]
+        .filter((c) => c.checked)
+        .map((c) => parseInt(c.dataset.srcIdx, 10))
+        .filter((n) => !Number.isNaN(n));
+      if (!selected.length) {
+        alert("Select at least one source to re-synthesize.");
+        return;
+      }
+      const profileId = $("modelSelect").value;
+      const outputMode = $("modeSelect").value || "report";
+      const res = await fetch("/api/research/resynthesize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: currentSessionId,
+          selected_indices: selected,
+          profile_id: profileId || null,
+          output_mode: outputMode,
+        }),
+      });
+      if (!res.ok) {
+        $("traceBox").classList.add("visible");
+        $("statusLine").textContent = `Re-synthesize failed: HTTP ${res.status}`;
+        return;
+      }
+      const { job_id } = await res.json();
+      await attachToJob(job_id, `[Re-synthesize: ${outputMode} · ${selected.length} sources]`);
+      updateSourceSelCount();
+    }
+
+    if ($("resynthBtn")) $("resynthBtn").onclick = resynthesizeSelected;
+    if ($("clearCacheBtn")) {
+      $("clearCacheBtn").onclick = async () => {
+        const r = await fetch("/api/cache/clear", { method: "POST" });
+        if (r.ok) {
+          const d = await r.json();
+          $("traceBox").classList.add("visible");
+          $("statusLine").textContent = `Cleared ${d.cleared} cached page(s).`;
+        }
+      };
+    }
+
+    // Citation hover grounding popover (BM25 best-matching excerpt from source [N])
+    const groundingCache = new Map();
+    let hoverTimer = null;
+    function hideCitePopover() {
+      if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+      const pop = $("citePopover");
+      if (pop) pop.style.display = "none";
+    }
+    $("threadBox").addEventListener("mouseover", (e) => {
+      const el = e.target.closest(".cite[data-cite-idx]");
+      if (!el || !currentSessionId) return;
+      const idx = parseInt(el.dataset.citeIdx, 10);
+      if (Number.isNaN(idx)) return;
+      const container = el.closest("li, p, td") || el.parentElement;
+      const sentence = (container ? container.textContent : "").trim().slice(0, 500);
+      const rect = el.getBoundingClientRect();
+      if (hoverTimer) clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(async () => {
+        const key = `${currentSessionId}:${idx}:${sentence.slice(0, 120)}`;
+        let info = groundingCache.get(key);
+        if (!info) {
+          try {
+            const r = await fetch(`/api/sessions/${encodeURIComponent(currentSessionId)}/grounding`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ source_index: idx, sentence }),
+            });
+            if (!r.ok) return;
+            info = await r.json();
+            groundingCache.set(key, info);
+          } catch { return; }
+        }
+        const pop = $("citePopover");
+        if (!pop || !info || !info.snippet) return;
+        const badge = info.score >= 2.0 ? "Strong match" : info.score > 0 ? "Related excerpt" : "Source lead";
+        pop.innerHTML = `<div class="cp-head">[${idx}] ${esc(info.title)}</div><div class="cp-snip">"${esc(info.snippet)}"</div><div class="cp-meta">${badge} (BM25 ${info.score})</div>`;
+        pop.style.display = "block";
+        const top = Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8);
+        const left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.left - 40));
+        pop.style.top = `${Math.max(12, top)}px`;
+        pop.style.left = `${left}px`;
+      }, 220);
+    });
+    $("threadBox").addEventListener("mouseout", (e) => {
+      if (e.target.closest(".cite[data-cite-idx]")) hideCitePopover();
+    });
+    window.addEventListener("scroll", hideCitePopover, true);
 
     $("uploadBtn").onclick = () => $("fileInput").click();
     $("fileInput").addEventListener("change", async (e) => {

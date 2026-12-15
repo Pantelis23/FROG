@@ -24,6 +24,7 @@ class Settings:
 
     # Default budgets (scaled up by 12/16/24 GB profiles)
     fetch_timeout_s: float = 12.0
+    cache_ttl_s: int = int(os.getenv("FROG_CACHE_TTL_S", "21600"))  # 6 hours default
     max_chars_per_source: int = 5000
     max_total_evidence_chars: int = 24000
 
@@ -354,9 +355,62 @@ MODEL_PROFILES: list[dict] = [
         "num_ctx": 32768,
         "max_evidence_chars": 48000,
     },
+    # ---- Optional Dual-Model Profiles (fast utility planner/filter + heavy synthesizer) ----
+    {
+        "id": "12gb-dual-qwen3-think",
+        "vram_gb": 12,
+        "label": "[Dual] Qwen3-VL 4B Thinking + {utility} planner (32k ctx)",
+        "match_prefixes": ("qwen3-vl:4b-thinking",),
+        "utility_prefixes": ("qwen3-vl:4b-instruct", "llama3.2:3b", "gemma2:2b", "lfm2.5:8b-a1b-q4_k_m"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 32000,
+        "think": True,
+    },
+    {
+        "id": "16gb-dual-gpt-oss-20b",
+        "vram_gb": 16,
+        "label": "[Dual] GPT-OSS 20B + {utility} planner (32k ctx)",
+        "match_prefixes": ("gpt-oss:20b",),
+        "utility_prefixes": ("qwen3-vl:4b-instruct", "llama3.2:3b", "lfm2.5:8b-a1b-q4_k_m", "gemma2:2b"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 36000,
+        "think": True,
+    },
+    {
+        "id": "24gb-dual-lfm2.5-bf16",
+        "vram_gb": 24,
+        "label": "[Dual] LFM 2.5 8B BF16 + {utility} planner (32k ctx)",
+        "match_prefixes": ("lfm2.5:8b-a1b-bf16",),
+        "utility_prefixes": ("qwen3-vl:4b-instruct", "llama3.2:3b", "lfm2.5:8b-a1b-q4_k_m"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 48000,
+        "allow_fp16": True,
+    },
+    {
+        "id": "24gb-dual-qwen3-32b",
+        "vram_gb": 24,
+        "label": "[Dual] Qwen 3 32B + {utility} planner (32k ctx)",
+        "match_prefixes": ("qwen3:32b", "qwen3:30b-a3b"),
+        "utility_prefixes": ("qwen3-vl:4b-instruct", "llama3.2:3b", "lfm2.5:8b-a1b-q4_k_m", "gemma2:2b"),
+        "num_ctx": 32768,
+        "max_evidence_chars": 48000,
+        "think": True,
+    },
 ]
 
 UNSAFE_QUANT_SUBSTRINGS = ("bf16", "fp16", "f16", "f32")
+
+
+def _pick_model(pool: list[str], prefixes: tuple[str, ...], exact_only: bool = False) -> str | None:
+    for prefix in prefixes:
+        for m in pool:
+            if m.lower() == prefix.lower():
+                return m
+        if not exact_only:
+            for m in pool:
+                if m.lower().startswith(prefix.lower()):
+                    return m
+    return None
 
 
 def match_installed_profiles(installed_models: list[str], vram_gb: int | None = None) -> list[dict]:
@@ -370,33 +424,27 @@ def match_installed_profiles(installed_models: list[str], vram_gb: int | None = 
             continue
         pool = installed_models if prof.get("allow_fp16") else safe_models
         exact_only = bool(prof.get("exact_only", False))
-        chosen_tag = None
-        for prefix in prof["match_prefixes"]:
-            for m in pool:
-                if m.lower() == prefix.lower():
-                    chosen_tag = m
-                    break
-            if chosen_tag:
-                break
-            if not exact_only:
-                for m in pool:
-                    if m.lower().startswith(prefix.lower()):
-                        chosen_tag = m
-                        break
-            if chosen_tag:
-                break
-        if chosen_tag:
-            matched.append(
-                {
-                    "id": prof["id"],
-                    "vram_gb": prof["vram_gb"],
-                    "label": prof["label"],
-                    "model": chosen_tag,
-                    "num_ctx": prof["num_ctx"],
-                    "max_evidence_chars": prof["max_evidence_chars"],
-                    "think": bool(prof.get("think", False)),
-                }
-            )
+        chosen_tag = _pick_model(pool, prof["match_prefixes"], exact_only=exact_only)
+        if not chosen_tag:
+            continue
+        utility_tag = None
+        if prof.get("utility_prefixes"):
+            utility_tag = _pick_model(safe_models, prof["utility_prefixes"], exact_only=False)
+            if not utility_tag:
+                continue
+        label = prof["label"].format(utility=utility_tag) if utility_tag else prof["label"]
+        entry = {
+            "id": prof["id"],
+            "vram_gb": prof["vram_gb"],
+            "label": label,
+            "model": chosen_tag,
+            "num_ctx": prof["num_ctx"],
+            "max_evidence_chars": prof["max_evidence_chars"],
+            "think": bool(prof.get("think", False)),
+        }
+        if utility_tag:
+            entry["utility_model"] = utility_tag
+        matched.append(entry)
     return matched
 
 

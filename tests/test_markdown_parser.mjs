@@ -414,12 +414,40 @@ test("deep XSS hardening: SVG entity/SMIL hrefs stripped and non-http citation U
   const origSources = sandbox.currentSources;
   sandbox.currentSources = { 1: { title: '"><img src=x onerror=alert(1)>', url: "javascript:alert(1)" } };
   try {
-    const cited = renderMarkdown("See claim [1].");
+    const cited = renderMarkdown("See claim [1] and bogus [99].");
     assert(!cited.includes("<img src=x"), `Title XSS leaked: ${cited}`);
     assert(!/href\s*=\s*["']\s*javascript:/i.test(cited), `Citation javascript: href leaked: ${cited}`);
+    assert(cited.includes('data-cite-idx="1"'), `Missing hover grounding attr: ${cited}`);
+    assert(cited.includes('class="cite cite-warn"') && cited.includes("[99?]"), `Out-of-range citation warning missing: ${cited}`);
   } finally {
     sandbox.currentSources = origSources;
   }
+
+  // Ordered list split by a paragraph preserves starting number via <ol start="2">
+  const splitOl = renderMarkdown("1. First item\n\nMiddle paragraph.\n\n2. Second item\n3. Third item");
+  assert(splitOl.includes("<ol><li>First item</li></ol>"), splitOl);
+  assert(splitOl.includes('<ol start="2"><li>Second item</li><li>Third item</li></ol>'), `Lost start="2": ${splitOl}`);
+});
+
+// 21. Subtle Markdown fidelity: trailing text after $$...$$, loose lists, code inside list items, arithmetic *, blockquote in think
+test("subtle Markdown fidelity: math trailing text, loose lists, list code blocks, arithmetic *, blockquote in think", () => {
+  const mathTrail = renderMarkdown("$$E = mc^2$$ [1]\n\nNext paragraph.");
+  assert(mathTrail.includes('class="math-block"') && mathTrail.includes('class="cite"') && mathTrail.includes("<p>Next paragraph.</p>"), mathTrail);
+
+  const multiMathTrail = renderMarkdown("$$\nE = mc^2\n$$ [1]");
+  assert(multiMathTrail.includes('class="math-block"') && multiMathTrail.includes('class="cite"'), multiMathTrail);
+
+  const looseList = renderMarkdown("1. Top\n\n   - Sub item\n\n2. Second");
+  assert(looseList.includes("<ol><li>Top<ul><li>Sub item</li></ul></li><li>Second</li></ol>"), looseList);
+
+  const listCode = renderMarkdown("1. Run:\n   ```bash\n   echo hi\n   ```");
+  assert(listCode.includes('class="code-wrap"') && listCode.includes("echo hi"), listCode);
+
+  const arith = renderMarkdown("Compute 2 * 3 * 4 = 24 and *italic* and **bold**.");
+  assert(arith.includes("2 * 3 * 4 = 24") && arith.includes("<em>italic</em>") && arith.includes("<strong>bold</strong>"), arith);
+
+  const bqThink = renderMarkdown("<think>\n> ```mermaid\n> flowchart TD\n>   A --> B\n> ```\n</think>");
+  assert(!bqThink.includes('class="diagram-wrap"') && bqThink.includes('class="think-code"'), bqThink);
 });
 
 if (!process.exitCode) {
