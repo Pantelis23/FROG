@@ -30,6 +30,8 @@ class ResearchJob:
     session_id: str | None = None
     events: list[dict[str, Any]] = field(default_factory=list)
     done: bool = False
+    cancelled: bool = False
+    task: asyncio.Task[None] | None = None
     cond: asyncio.Condition = field(default_factory=asyncio.Condition)
 
 
@@ -100,6 +102,11 @@ async def _run_job(job: ResearchJob, req: ResearchRequest) -> None:
             async with job.cond:
                 job.events.append(ev)
                 job.cond.notify_all()
+    except asyncio.CancelledError:
+        job.cancelled = True
+        async with job.cond:
+            job.events.append({"type": "stopped", "message": "Stopped by user."})
+            job.cond.notify_all()
     except Exception as e:
         async with job.cond:
             job.events.append({"type": "error", "message": str(e)})
@@ -145,7 +152,10 @@ async def upload_workspace_files(files: list[UploadFile] = File(...)) -> dict:
     settings = get_settings()
     saved: list[str] = []
     for f in files:
-        raw_name = Path(f.filename or "").name
+        orig_name = f.filename or ""
+        if "\x00" in orig_name or "%00" in orig_name:
+            raise HTTPException(status_code=400, detail="Invalid filename")
+        raw_name = Path(orig_name).name
         safe_name = re.sub(r"[^a-zA-Z0-9._ -]", "_", raw_name).strip()
         if not safe_name or safe_name.startswith("."):
             raise HTTPException(status_code=400, detail=f"Invalid filename: {raw_name}")
@@ -214,7 +224,10 @@ async def get_session(session_id: str) -> dict:
 @app.delete("/api/sessions/{session_id}")
 async def delete_session(session_id: str) -> dict:
     settings = get_settings()
-    p = session_path(settings, session_id).resolve()
+    try:
+        p = session_path(settings, session_id).resolve()
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
     if p.parent != settings.reports_dir.resolve() or not p.exists():
         raise HTTPException(status_code=404, detail="Session not found")
     p.unlink()
@@ -240,7 +253,8 @@ async def download_session(session_id: str) -> PlainTextResponse:
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
     md = session_to_markdown(session)
-    fname = f"{Path(session_id).name}.md"
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", session_id).strip("_") or "session"
+    fname = f"{safe_id}.md"
     return PlainTextResponse(
         md,
         media_type="text/markdown; charset=utf-8",
@@ -248,16 +262,33 @@ async def download_session(session_id: str) -> PlainTextResponse:
     )
 
 
+MAX_QUESTION_CHARS = 8000
+
+
 @app.post("/api/research/start")
 async def start_research_job(req: ResearchRequest) -> dict:
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question is empty")
+    if len(question) > MAX_QUESTION_CHARS:
+        raise HTTPException(status_code=400, detail=f"Question exceeds {MAX_QUESTION_CHARS} character limit")
     job_id = uuid.uuid4().hex[:12]
     job = ResearchJob(job_id=job_id, question=question, session_id=req.session_id)
     JOBS[job_id] = job
-    asyncio.create_task(_run_job(job, req))
+    job.task = asyncio.create_task(_run_job(job, req))
     return {"job_id": job_id}
+
+
+@app.post("/api/jobs/{job_id}/stop")
+async def stop_research_job(job_id: str) -> dict:
+    job = JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not job.done and job.task is not None and not job.task.done():
+        job.cancelled = True
+        job.task.cancel()
+        return {"job_id": job_id, "stopping": True}
+    return {"job_id": job_id, "stopping": False}
 
 
 @app.get("/api/jobs/{job_id}/stream")

@@ -250,6 +250,13 @@
       font-weight: 600;
       padding: 9px 18px;
     }
+    button.danger {
+      background: var(--err);
+      border-color: var(--err);
+      color: #fff;
+      font-weight: 600;
+      padding: 9px 18px;
+    }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .content {
       flex: 1;
@@ -576,6 +583,15 @@
       color: #b7bfcf;
       line-height: 1.55;
     }
+    .think-code {
+      margin: 0.55em 0;
+      padding: 8px 10px;
+      background: rgba(15, 17, 23, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 12px;
+      overflow-x: auto;
+    }
     .code-wrap {
       margin: 0.7em 0;
       border: 1px solid var(--border);
@@ -814,6 +830,8 @@
     let currentSources = {};
     let allProfiles = [];
     let isRunning = false;
+    let activeJobId = null;
+    let activeStreamAbort = null;
 
     function setActiveSession(id) {
       currentSessionId = id;
@@ -965,26 +983,58 @@
 
     function sanitizeSvg(rawSvg) {
       let s = String(rawSvg || "").trim();
+      // Strip optional XML / DOCTYPE preamble emitted by LLMs
+      s = s.replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, "").replace(/^\s*<!DOCTYPE[^>]*>\s*/i, "").trim();
       if (!/^<svg[\s>]/i.test(s) || !/<\/svg>\s*$/i.test(s)) return null;
-      // Strip dangerous tags and event handlers
-      s = s.replace(/<(script|foreignObject|iframe|object|embed|style)[\s\S]*?<\/\1>/gi, "");
-      s = s.replace(/<(script|foreignObject|iframe|object|embed)\b[^>]*\/?>/gi, "");
+      // Strip dangerous tags (including SMIL animation/script/handler tags) and event handlers
+      const badTags = "script|foreignObject|iframe|object|embed|style|set|animate|animateTransform|animateMotion|handler|listener";
+      s = s.replace(new RegExp(`<(${badTags})[\\s\\S]*?<\\/\\1>`, "gi"), "");
+      s = s.replace(new RegExp(`<(${badTags})\\b[^>]*\\/?>`, "gi"), "");
       s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-      s = s.replace(/\s(xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
+      // Allowlist href / xlink:href in SVG strictly to safe local fragment refs (#id)
+      s = s.replace(/\s(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, dq, sq, bare) => {
+        const val = (dq ?? sq ?? bare ?? "").trim();
+        return /^#[A-Za-z0-9_-]+$/.test(val) ? m : "";
+      });
       return s;
     }
 
     function renderMermaidSvg(src) {
       const nodeDescs = new Map();
       const rawLines = [];
+      const splitTopLevel = (str, sep) => {
+        const parts = [];
+        let cur = "", dSq = 0, dPa = 0, dCu = 0, inQ = false;
+        for (let ci = 0; ci < str.length; ci++) {
+          const ch = str[ci];
+          if (ch === '"' && str[ci - 1] !== "\\") inQ = !inQ;
+          if (!inQ) {
+            if (ch === "[") dSq++; else if (ch === "]" && dSq > 0) dSq--;
+            else if (ch === "(") dPa++; else if (ch === ")" && dPa > 0) dPa--;
+            else if (ch === "{") dCu++; else if (ch === "}" && dCu > 0) dCu--;
+            if (ch === sep && dSq === 0 && dPa === 0 && dCu === 0) {
+              if (cur.trim()) parts.push(cur.trim());
+              cur = "";
+              continue;
+            }
+          }
+          cur += ch;
+        }
+        if (cur.trim()) parts.push(cur.trim());
+        return parts;
+      };
       for (const orig of String(src || "").split(/\r?\n/)) {
-        const descM = /^\s*%%\s*(?:desc\s*:\s*|@)([A-Za-z0-9_]+)\s*[:=]\s*(.+?)\s*$/i.exec(orig);
+        const descM = /^\s*%%\s*(?:(?:desc\s*:\s*|@)([A-Za-z0-9_]+)\s*[:=]|([A-Za-z0-9_]+)\s*=)\s*(.+?)\s*$/i.exec(orig);
         if (descM) {
-          nodeDescs.set(descM[1], descM[2].trim());
+          const nid = descM[1] || descM[2];
+          if (nid && nid.toLowerCase() !== "nodeid") nodeDescs.set(nid, descM[3].trim());
           continue;
         }
         const cleaned = orig.replace(/%%.*$/, "").trim();
-        if (cleaned.length > 0) rawLines.push(cleaned);
+        if (!cleaned) continue;
+        for (const stmt of splitTopLevel(cleaned, ";")) {
+          rawLines.push(stmt);
+        }
       }
       if (!rawLines.length) return null;
       const head = rawLines[0];
@@ -1101,19 +1151,55 @@
           else if (explicit) { nodes.get(id).label = label; nodes.get(id).shape = shape; nodes.get(id).explicit = true; }
           return id;
         };
+        const splitAmp = (expr) => splitTopLevel(expr, "&");
+        // Tokenize chained edges (A --> B --> C, A <--> B, A -- lbl --> B, A -->|lbl| B, A & B --> C)
+        const opRe = /\s+(?:--\s+([^->]+?)\s+-->|(<-->|-->|-.->|==>|---|-\.-|===)(?:\|([^|]+)\|)?)\s+/g;
         for (let idx = 1; idx < rawLines.length; idx++) {
           const l = rawLines[idx];
           if (/^(?:subgraph|end|style|classDef|class|linkStyle)\b/i.test(l)) continue;
-          // Support A --> B, A -->|lbl| B, A -- lbl --> B, A -.-> B, A ==> B
-          const edgeRe = /^(.+?)\s+(?:--\s+([^->]+?)\s+-->|(-->|-.->|==>)(?:\|([^|]+)\|)?)\s+(.+)$/;
-          const em = edgeRe.exec(l);
-          if (em) {
-            const fromId = parseNode(em[1]);
-            const toId = parseNode(em[5]);
-            if (fromId && toId) {
-              const lbl = (em[2] || em[4] || "").trim();
-              const style = em[3] || "-->";
-              edges.push({ from: fromId, to: toId, label: lbl, dashed: style === "-.->", thick: style === "==>" });
+          // Find all top-level edge operators outside brackets/quotes
+          const ops = [];
+          opRe.lastIndex = 0;
+          let om;
+          while ((om = opRe.exec(l)) !== null) {
+            let dSq = 0, dPa = 0, dCu = 0, inQ = false;
+            for (let ci = 0; ci < om.index; ci++) {
+              const ch = l[ci];
+              if (ch === '"' && l[ci - 1] !== "\\") inQ = !inQ;
+              if (!inQ) {
+                if (ch === "[") dSq++; else if (ch === "]" && dSq > 0) dSq--;
+                else if (ch === "(") dPa++; else if (ch === ")" && dPa > 0) dPa--;
+                else if (ch === "{") dCu++; else if (ch === "}" && dCu > 0) dCu--;
+              }
+            }
+            if (!inQ && dSq === 0 && dPa === 0 && dCu === 0) {
+              ops.push({ start: om.index, end: om.index + om[0].length, lbl: (om[1] || om[3] || "").trim(), style: om[2] || "-->" });
+            }
+          }
+          if (ops.length) {
+            let prevStart = 0;
+            const segs = [];
+            for (const op of ops) {
+              segs.push(l.slice(prevStart, op.start).trim());
+              prevStart = op.end;
+            }
+            segs.push(l.slice(prevStart).trim());
+            for (let si = 0; si < ops.length; si++) {
+              const fromIds = splitAmp(segs[si]).map(parseNode).filter(Boolean);
+              const toIds = splitAmp(segs[si + 1]).map(parseNode).filter(Boolean);
+              const style = ops[si].style;
+              const lbl = ops[si].lbl;
+              for (const fromId of fromIds) {
+                for (const toId of toIds) {
+                  edges.push({
+                    from: fromId,
+                    to: toId,
+                    label: lbl,
+                    dashed: style === "-.->" || style === "-.-",
+                    thick: style === "==>" || style === "===",
+                  });
+                }
+              }
             }
           } else {
             parseNode(l);
@@ -1261,9 +1347,9 @@
       return null;
     }
 
-    function renderCodeBlock(codeText, lang) {
+    function renderCodeBlock(codeText, lang, codeOnly = false) {
       const lower = (lang || "").toLowerCase();
-      if (lower === "svg" || lower === "mermaid") {
+      if (!codeOnly && (lower === "svg" || lower === "mermaid")) {
         const svg = lower === "svg" ? sanitizeSvg(codeText) : renderMermaidSvg(codeText);
         if (svg) {
           const isInteractive = svg.includes('class="mfc-svg"');
@@ -1273,6 +1359,9 @@
         }
       }
       const cls = lang ? ` class="lang-${esc(lang)}"` : "";
+      if (codeOnly) {
+        return `<pre class="think-code"><code${cls}>${esc(codeText)}</code></pre>`;
+      }
       return `<div class="code-wrap"><div class="code-head"><span class="code-lang">${esc(lang || "text")}</span><button class="copy-btn" type="button">Copy</button></div><pre><code${cls}>${esc(codeText)}</code></pre></div>`;
     }
 
@@ -1618,7 +1707,7 @@
               const src = currentSources[idx];
               if (!src) return `[${idx}]`;
               const tip = esc(`${src.title} — ${src.url}`);
-              if (src.origin === "local") {
+              if (src.origin === "local" || !/^https?:\/\//i.test(String(src.url || ""))) {
                 return `<a class="cite" href="#" data-cite="${idx}" title="${tip}">[${idx}]</a>`;
               }
               return `<a class="cite" href="${esc(src.url)}" target="_blank" rel="noopener" title="${tip}">[${idx}]</a>`;
@@ -1697,8 +1786,43 @@
       return false;
     }
 
-    function renderMarkdown(md) {
-      const lines = String(md || "").replace(/\u0000/g, "").split(/\r?\n/);
+    function renderMarkdown(md, inThink = false) {
+      let srcText = String(md || "").replace(/\u0000/g, "");
+      if (!inThink) {
+        // Normalize inline <think> / </think> tags (outside fenced code blocks) and stray leading </think>
+        const rawL = srcText.split(/\r?\n/);
+        const normL = [];
+        let inFence = false, fenceRe = null, sawOpenThink = false;
+        for (const ln of rawL) {
+          if (!inFence) {
+            const fm = /^ {0,3}(`{3,}|~{3,})/.exec(ln);
+            if (fm) {
+              inFence = true;
+              fenceRe = new RegExp(`^ {0,3}${fm[1][0]}{${fm[1].length},}\\s*$`);
+              normL.push(ln);
+              continue;
+            }
+            if (/<think>/i.test(ln)) sawOpenThink = true;
+            if (/<\/think>/i.test(ln) && !sawOpenThink) {
+              normL.unshift("<think>");
+              sawOpenThink = true;
+            }
+            if (/<\/?think>/i.test(ln)) {
+              const splitLn = ln
+                .replace(/([^\n])(<think>)/gi, "$1\n$2")
+                .replace(/(<\/think>)([^\n])/gi, "$1\n$2");
+              for (const piece of splitLn.split("\n")) normL.push(piece);
+            } else {
+              normL.push(ln);
+            }
+          } else {
+            if (fenceRe.test(ln)) inFence = false;
+            normL.push(ln);
+          }
+        }
+        srcText = normL.join("\n");
+      }
+      const lines = srcText.split(/\r?\n/);
       const out = [];
       let i = 0;
 
@@ -1714,7 +1838,7 @@
             const thought = rest.slice(0, closeSame).trim();
             const after = rest.slice(closeSame + 8).trim();
             if (thought) {
-              out.push(`<details class="think-box"><summary>Thought process</summary><div class="think-body">${renderMarkdown(thought)}</div></details>`);
+              out.push(`<details class="think-box"><summary>Thought process</summary><div class="think-body">${renderMarkdown(thought, true)}</div></details>`);
             }
             if (after) out.push(`<p>${inlineMd(after)}</p>`);
             i++;
@@ -1740,7 +1864,7 @@
           const inner = body.join("\n").trim();
           const summary = closed ? "Thought process" : "Thinking…";
           const openAttr = closed ? "" : " open";
-          out.push(`<details class="think-box"${openAttr}><summary>${summary}</summary><div class="think-body">${inner ? renderMarkdown(inner) : '<span class="sub">…</span>'}</div></details>`);
+          out.push(`<details class="think-box"${openAttr}><summary>${summary}</summary><div class="think-body">${inner ? renderMarkdown(inner, true) : '<span class="sub">…</span>'}</div></details>`);
           if (afterClose) out.push(`<p>${inlineMd(afterClose)}</p>`);
           continue;
         }
@@ -1754,11 +1878,41 @@
           const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
           const code = [];
           i++;
-          while (i < lines.length && !closeRe.test(lines[i])) {
+          let closedFence = false;
+          while (i < lines.length) {
+            if (closeRe.test(lines[i])) {
+              closedFence = true;
+              i++;
+              break;
+            }
+            // In <think> scratchpads, models often forget to close a draft fence before prose,
+            // inverting all subsequent bare ``` fences. Auto-close at a blank line before prose
+            // if the next matching fence looks like a new opener (or is missing).
+            if (inThink && code.length > 0 && lines[i].trim() === "") {
+              let nxt = i + 1;
+              while (nxt < lines.length && lines[nxt].trim() === "") nxt++;
+              if (nxt < lines.length && /^[A-Z][a-z]+(?: [a-z]|[,'’])/.test(lines[nxt].trim())) {
+                let fIdx = nxt;
+                while (fIdx < lines.length && !closeRe.test(lines[fIdx])) fIdx++;
+                const nextLineAfterFence = fIdx + 1 < lines.length ? lines[fIdx + 1].trim() : "";
+                let prevNonEmpty = fIdx - 1;
+                while (prevNonEmpty >= nxt && lines[prevNonEmpty].trim() === "") prevNonEmpty--;
+                const prevText = prevNonEmpty >= nxt ? lines[prevNonEmpty].trim() : "";
+                const fenceLooksLikeOpener =
+                  fIdx >= lines.length ||
+                  prevText.endsWith(":") ||
+                  /^(?:flowchart|graph|sequenceDiagram|pie\b|<svg\b|def |class |function |import |#include)/i.test(nextLineAfterFence);
+                if (fenceLooksLikeOpener) {
+                  closedFence = true;
+                  i++;
+                  break;
+                }
+              }
+            }
             code.push(lines[i++]);
           }
-          if (i < lines.length) i++;
-          out.push(renderCodeBlock(code.join("\n"), lang));
+          if (!closedFence && i < lines.length) i++;
+          out.push(renderCodeBlock(code.join("\n"), lang, inThink));
           continue;
         }
 
@@ -1953,7 +2107,7 @@
       if (!src || !currentSessionId) return;
       $("srcModalTitle").textContent = `[${src.index}] ${src.title}`;
       $("srcModalBody").textContent = "Loading extracted excerpt...";
-      if (src.origin === "local") {
+      if (src.origin === "local" || !/^https?:\/\//i.test(String(src.url || ""))) {
         $("srcModalLink").style.display = "none";
       } else {
         $("srcModalLink").style.display = "inline";
@@ -1982,7 +2136,7 @@
         card.className = "src-card";
         const a = document.createElement("a");
         a.className = "src-link";
-        if (s.origin === "local") {
+        if (s.origin === "local" || !/^https?:\/\//i.test(String(s.url || ""))) {
           a.href = "#";
           a.onclick = (e) => { e.preventDefault(); openSourceModal(s.index); };
         } else {
@@ -2036,7 +2190,33 @@
       $("question").placeholder = currentSessionId
         ? "Ask a follow-up question in this research thread..."
         : "Ask a research question...";
-      $("runBtn").textContent = currentSessionId ? "Ask Follow-up" : "Research";
+      const btn = $("runBtn");
+      if (isRunning) {
+        btn.textContent = "Stop";
+        btn.classList.remove("primary");
+        btn.classList.add("danger");
+        btn.disabled = false;
+      } else {
+        btn.textContent = currentSessionId ? "Ask Follow-up" : "Research";
+        btn.classList.remove("danger");
+        btn.classList.add("primary");
+        btn.disabled = false;
+      }
+    }
+
+    async function stopActiveJob() {
+      if (!isRunning || !activeJobId) return;
+      const jid = activeJobId;
+      $("runBtn").disabled = true;
+      $("runBtn").textContent = "Stopping...";
+      $("statusLine").textContent = "Stopping generation...";
+      try {
+        await fetch(`/api/jobs/${encodeURIComponent(jid)}/stop`, { method: "POST" });
+      } catch {}
+      if (activeStreamAbort) {
+        try { activeStreamAbort.abort(); } catch {}
+      }
+      localStorage.removeItem("ra_active_job");
     }
 
     function resetNewChat() {
@@ -2214,7 +2394,9 @@
 
     async function attachToJob(jobId, questionText) {
       isRunning = true;
-      $("runBtn").disabled = true;
+      activeJobId = jobId;
+      activeStreamAbort = new AbortController();
+      updateInputPlaceholder();
       $("newChatBtn").disabled = true;
 
       if (!currentSessionId) {
@@ -2243,7 +2425,7 @@
         if (!renderTimer) renderTimer = setTimeout(flushRender, 60);
       };
       try {
-        const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/stream`);
+        const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/stream`, { signal: activeStreamAbort.signal });
         if (!resp.ok) {
           localStorage.removeItem("ra_active_job");
           if (currentSessionId) await openSession(currentSessionId);
@@ -2288,6 +2470,12 @@
               localStorage.removeItem("ra_active_job");
               $("statusLine").textContent = "Complete.";
               loadSessions();
+            } else if (ev.type === "stopped") {
+              if (renderTimer) clearTimeout(renderTimer);
+              if (turnMarkdown) flushRender();
+              localStorage.removeItem("ra_active_job");
+              $("statusLine").textContent = ev.message || "Stopped.";
+              loadSessions();
             } else if (ev.type === "error") {
               if (renderTimer) clearTimeout(renderTimer);
               localStorage.removeItem("ra_active_job");
@@ -2297,12 +2485,18 @@
           }
         }
       } catch (e) {
-        $("statusLine").textContent = `Connection interrupted (job still running on server): ${e}`;
+        if (e && e.name === "AbortError") {
+          $("statusLine").textContent = "Stopped.";
+        } else {
+          $("statusLine").textContent = `Connection interrupted (job still running on server): ${e}`;
+        }
       } finally {
         if (renderTimer) clearTimeout(renderTimer);
         if (turnMarkdown) flushRender();
         isRunning = false;
-        $("runBtn").disabled = false;
+        activeJobId = null;
+        activeStreamAbort = null;
+        updateInputPlaceholder();
         $("newChatBtn").disabled = false;
         $("question").focus();
       }
@@ -2599,7 +2793,10 @@
       $("customBar").classList.toggle("visible", $("depthSelect").value === "custom");
     });
     $("newChatBtn").onclick = () => { closeDrawer(); resetNewChat(); };
-    $("runBtn").onclick = startResearch;
+    $("runBtn").onclick = () => {
+      if (isRunning) stopActiveJob();
+      else startResearch();
+    };
     $("question").addEventListener("keydown", (e) => {
       if (e.key === "Enter") startResearch();
     });

@@ -305,6 +305,123 @@ test("code block copy buttons, sanitized SVG, and zero-CDN Mermaid diagrams", ()
   assert(ghostFc.includes('data-nid="A"') && ghostFc.includes('data-nid="C"'), ghostFc);
 });
 
+// 18. <think> forces code-only blocks (while keeping math), plus Mermaid & multi-node edges and %% ID = desc
+test("think blocks force code-only for diagrams while preserving math; Mermaid & edges and short desc comments", () => {
+  const md = [
+    "<think>",
+    "Check math $x^2 + y^2 = z^2$ and draft diagram:",
+    "```mermaid",
+    "flowchart TD",
+    "  A[Draft] --> B[Draft2]",
+    "```",
+    "```svg",
+    "<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\"/></svg>",
+    "```",
+    "</think>",
+    "```mermaid",
+    "flowchart TD",
+    "  A[R&D Input] --> B[Path 1]",
+    "  A --> C[Path 2]",
+    "  B & C --> D[Merged]",
+    "  %% A = Research and development input",
+    "  %% D = Combined output stage",
+    "```",
+  ].join("\n");
+  const out = renderMarkdown(md);
+  const thinkSplit = out.split("</details>");
+  const thinkPart = thinkSplit[0];
+  const answerPart = thinkSplit[1] || "";
+
+  // Inside <think>: math renders, diagrams stay lightweight code-only (no diagram-wrap or code-head)
+  assert(thinkPart.includes('class="math-inline"'), `Math missing in think: ${thinkPart}`);
+  assert(!thinkPart.includes('class="diagram-wrap"'), `Diagram should not render inside think: ${thinkPart}`);
+  assert(!thinkPart.includes('class="code-head"'), `No noisy Copy header inside think: ${thinkPart}`);
+  assert(thinkPart.includes('class="think-code"') && thinkPart.includes('class="lang-mermaid"') && thinkPart.includes('class="lang-svg"'), thinkPart);
+
+  // Unbalanced bare ``` inside <think> does not invert subsequent prose/code blocks
+  const unbalanced = renderMarkdown([
+    "<think>",
+    "Draft 1:",
+    "```",
+    "flowchart TD",
+    "  A --> B",
+    "",
+    "We can refine this.",
+    "",
+    "Alternative:",
+    "```",
+    "flowchart LR",
+    "  C --> D",
+    "```",
+    "",
+    "But note: final prose stays prose.",
+    "</think>",
+  ].join("\n"));
+  assert(unbalanced.includes("<p>We can refine this.</p>"), `Prose swallowed by unclosed fence: ${unbalanced}`);
+  assert(unbalanced.includes("<p>But note: final prose stays prose.</p>"), `Trailing prose inverted into code: ${unbalanced}`);
+  assert((unbalanced.match(/class="think-code"/g) || []).length === 2, `Expected 2 think-code blocks: ${unbalanced}`);
+
+  // Outside <think>: Mermaid renders with & edges split, R&D intact, and short %% ID = descriptions attached
+  assert(answerPart.includes('class="diagram-wrap"') && answerPart.includes('class="mfc-svg"'), answerPart);
+  assert(answerPart.includes("R&amp;D Input"), `R&D label mangled: ${answerPart}`);
+  assert(answerPart.includes('data-from="B" data-to="D"') && answerPart.includes('data-from="C" data-to="D"'), `Multi-node & edge not split: ${answerPart}`);
+  assert(answerPart.includes('data-desc="Research and development input"') && answerPart.includes('data-desc="Combined output stage"'), `Short %% ID = desc missed: ${answerPart}`);
+});
+
+// 19. Weird LLM outputs: inline <think>, stray </think>, chained/semicolon/bidir Mermaid, SVG XML preamble & data: XSS
+test("weird LLM outputs: inline/stray think tags, chained/semicolon/bidir Mermaid, SVG XML preamble & data: XSS", () => {
+  const inlineThink = renderMarkdown("Sure! <think>secret reasoning</think> Final answer.");
+  assert(!inlineThink.includes("&lt;think&gt;") && inlineThink.includes('class="think-box"') && inlineThink.includes("Final answer."), inlineThink);
+
+  const strayClose = renderMarkdown("Leaked reasoning without open tag\n</think>\nClean answer.");
+  assert(!strayClose.includes("&lt;/think&gt;") && strayClose.includes('class="think-box"') && strayClose.includes("<p>Clean answer.</p>"), strayClose);
+
+  const chained = renderMarkdown("```mermaid\nflowchart LR\n  A[Start] --> B[Mid] --> C[End]\n```");
+  assert(chained.includes('data-from="A" data-to="B"') && chained.includes('data-from="B" data-to="C"'), chained);
+
+  const semi = renderMarkdown("```mermaid\nflowchart LR; A[One] --> B[Two]; B --> C[Three]\n```");
+  assert(semi.includes('data-nid="A"') && semi.includes('data-nid="C"'), semi);
+
+  const bidir = renderMarkdown("```mermaid\nflowchart LR\n  A[Client] <--> B[Server]\n  B --- C[DB]\n```");
+  assert(bidir.includes('data-from="A" data-to="B"') && bidir.includes('data-from="B" data-to="C"'), bidir);
+
+  const xmlSvg = renderMarkdown('```svg\n<?xml version="1.0" encoding="UTF-8"?>\n<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>\n```');
+  assert(xmlSvg.includes('class="diagram-wrap"'), xmlSvg);
+
+  const xssSvg = renderMarkdown('```svg\n<svg viewBox="0 0 10 10"><use href="data:image/svg+xml,<svg onload=alert(1)>"/></svg>\n```');
+  const stage = xssSvg.slice(xssSvg.indexOf('class="diagram-stage"'), xssSvg.indexOf('class="diagram-src"'));
+  assert(!stage.includes("data:image/svg+xml") && !stage.includes("onload"), `SVG data: XSS leaked: ${stage}`);
+});
+
+// 20. Deep XSS hardening: SVG entity/SMIL hrefs + malicious citation URLs
+test("deep XSS hardening: SVG entity/SMIL hrefs stripped and non-http citation URLs blocked", () => {
+  const nastySvg = renderMarkdown([
+    "```svg",
+    '<svg viewBox="0 0 10 10">',
+    '  <a href="&#106;avascript:alert(1)"><rect width="10" height="10"/></a>',
+    '  <set attributeName="href" to="javascript:alert(1)"/>',
+    '  <animate attributeName="href" values="javascript:alert(1)"/>',
+    '  <use href="#safe-id"/>',
+    "</svg>",
+    "```",
+  ].join("\n"));
+  const stage = nastySvg.slice(nastySvg.indexOf('class="diagram-stage"'), nastySvg.indexOf('class="diagram-src"'));
+  assert(!stage.includes("&#106;avascript:") && !stage.includes("javascript:"), `SVG href XSS leaked: ${stage}`);
+  assert(!stage.includes("<set") && !stage.includes("<animate"), `SVG SMIL tag leaked: ${stage}`);
+  assert(stage.includes('href="#safe-id"'), `Safe local #id ref should be preserved: ${stage}`);
+
+  // Malicious source URL in currentSources must never become href="javascript:..."
+  const origSources = sandbox.currentSources;
+  sandbox.currentSources = { 1: { title: '"><img src=x onerror=alert(1)>', url: "javascript:alert(1)" } };
+  try {
+    const cited = renderMarkdown("See claim [1].");
+    assert(!cited.includes("<img src=x"), `Title XSS leaked: ${cited}`);
+    assert(!/href\s*=\s*["']\s*javascript:/i.test(cited), `Citation javascript: href leaked: ${cited}`);
+  } finally {
+    sandbox.currentSources = origSources;
+  }
+});
+
 if (!process.exitCode) {
   console.log(`ALL ${passed} PARSER TESTS PASSED`);
 }
