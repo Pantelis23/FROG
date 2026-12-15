@@ -420,13 +420,23 @@
       font-size: 14.5px;
       flex-shrink: 0;
     }
-    .report-box h1, .report-box h2, .report-box h3 { margin-top: 1.1em; margin-bottom: 0.45em; }
+    .report-box h1, .report-box h2, .report-box h3, .report-box h4, .report-box h5, .report-box h6 { margin-top: 1.1em; margin-bottom: 0.45em; }
     .report-box h1:first-child, .report-box h2:first-child { margin-top: 0; }
     .report-box h1 { font-size: 21px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
     .report-box h2 { font-size: 17.5px; }
     .report-box h3 { font-size: 15px; color: #c7d2fe; }
+    .report-box h4, .report-box h5, .report-box h6 { font-size: 14px; color: var(--muted); }
     .report-box p { margin: 0.55em 0; }
     .report-box hr { border: 0; border-top: 1px solid var(--border); margin: 1.1em 0; }
+    .report-box blockquote {
+      margin: 0.7em 0;
+      padding: 6px 14px;
+      border-left: 3px solid var(--accent);
+      background: rgba(91, 140, 255, 0.06);
+      color: #cfd6e6;
+      border-radius: 0 6px 6px 0;
+    }
+    .report-box blockquote p { margin: 0.3em 0; }
     .report-box table { border-collapse: collapse; width: 100%; margin: 0.8em 0; font-size: 13.5px; display: block; overflow-x: auto; }
     .report-box th, .report-box td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
     .report-box th { background: var(--panel-2); font-weight: 600; }
@@ -445,8 +455,75 @@
       padding: 12px;
       overflow-x: auto;
     }
-    .report-box ul { padding-left: 20px; margin: 0.4em 0 0.7em; }
+    .report-box pre code { background: transparent; padding: 0; word-break: normal; }
+    .report-box ul, .report-box ol { padding-left: 22px; margin: 0.4em 0 0.7em; }
+    .report-box ul ul, .report-box ol ul, .report-box ul ol, .report-box ol ol { margin: 0.2em 0 0.25em; }
     .report-box li { margin: 0.25em 0; }
+    .report-box del { color: var(--muted); }
+    .math-inline {
+      font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", Georgia, serif;
+      font-size: 1.03em;
+      padding: 0 1px;
+    }
+    .math-block {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow-x: auto;
+      margin: 0.75em 0;
+      padding: 10px 16px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", Georgia, serif;
+      font-size: 1.08em;
+    }
+    .math-block .math-body { text-align: center; }
+    .math-block .math-tag {
+      position: absolute;
+      right: 14px;
+      color: var(--muted);
+      font-size: 0.88em;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .math-var { font-style: italic; }
+    .math-rm { font-style: normal; }
+    .math-bf { font-weight: 700; font-style: normal; }
+    .math-cal { font-family: "STIX Two Math", "Apple Chancery", Georgia, serif; font-style: italic; }
+    .math-frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      margin: 0 3px;
+      font-size: 0.92em;
+      line-height: 1.15;
+    }
+    .math-num { border-bottom: 1px solid currentColor; padding: 0 3px 1px; }
+    .math-den { padding: 1px 3px 0; }
+    .math-sqrt { border-top: 1px solid currentColor; padding: 0 2px; margin-left: 1px; }
+    .math-subsup {
+      display: inline-flex;
+      flex-direction: column;
+      vertical-align: middle;
+      font-size: 0.72em;
+      line-height: 1.05;
+      margin-left: 1px;
+      text-align: left;
+    }
+    .math-stack {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      line-height: 1.0;
+      margin: 0 2px;
+    }
+    .math-stack-top { font-size: 0.65em; }
+    .math-stack-bot { font-size: 0.65em; }
+    .math-overline { text-decoration: overline; }
+    .math-bigop { font-size: 1.25em; vertical-align: middle; }
     .empty { color: var(--muted); text-align: center; padding: 60px 20px; }
 
     @media (max-width: 860px) {
@@ -586,91 +663,675 @@
     }
 
     function esc(s) {
-      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
-    function inlineMd(s) {
-      let out = s
-        .replace(/`([^`]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-        .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-      // Turn inline [1] or [1, 2] citations into clickable source links
-      out = out.replace(/\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g, (match, nums) => {
-        return nums
-          .split(",")
-          .map((raw) => {
-            const idx = parseInt(raw.trim(), 10);
-            const src = currentSources[idx];
-            if (!src) return `[${idx}]`;
-            const tip = esc(`${src.title} — ${src.url}`);
-            if (src.origin === "local") {
-              return `<a class="cite" href="#" data-cite="${idx}" title="${tip}">[${idx}]</a>`;
+    // ---- Zero-dependency local LaTeX-to-HTML math renderer ----
+    const TEX_SYMBOLS = {
+      alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
+      zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
+      lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ", rho: "ρ",
+      varrho: "ϱ", sigma: "σ", varsigma: "ς", tau: "τ", upsilon: "υ", phi: "ϕ",
+      varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+      Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+      Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+      pm: "±", mp: "∓", times: "×", cdot: "·", div: "÷", ast: "∗", star: "⋆",
+      circ: "∘", bullet: "•", oplus: "⊕", otimes: "⊗", odot: "⊙",
+      le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
+      approx: "≈", equiv: "≡", sim: "∼", simeq: "≃", cong: "≅", propto: "∝",
+      ll: "≪", gg: "≫", prec: "≺", succ: "≻",
+      to: "→", rightarrow: "→", leftarrow: "←", leftrightarrow: "↔",
+      Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", mapsto: "↦",
+      implies: "⇒", iff: "⇔", uparrow: "↑", downarrow: "↓",
+      infty: "∞", partial: "∂", nabla: "∇", ell: "ℓ", hbar: "ℏ",
+      in: "∈", notin: "∉", ni: "∋", subset: "⊂", subseteq: "⊆",
+      supset: "⊃", supseteq: "⊇", cup: "∪", cap: "∩", setminus: "∖",
+      emptyset: "∅", varnothing: "∅",
+      forall: "∀", exists: "∃", nexists: "∄", neg: "¬", lnot: "¬",
+      land: "∧", wedge: "∧", lor: "∨", vee: "∨", top: "⊤", bot: "⊥",
+      ldots: "…", dots: "…", cdots: "⋯", vdots: "⋮", ddots: "⋱",
+      langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉",
+      degree: "°", prime: "′", dagger: "†", ddagger: "‡",
+      " ": " ", ",": "\u2009", ";": "\u2005", ":": "\u2005", "!": "",
+      quad: "\u2001", qquad: "\u2001\u2001",
+      "{": "{", "}": "}", "|": "‖", "%": "%", "$": "$", "&": "&", "#": "#", "_": "_",
+    };
+    const TEX_BIGOPS = { sum: "∑", prod: "∏", coprod: "∐", int: "∫", iint: "∬", iiint: "∭", oint: "∮", bigcup: "⋃", bigcap: "⋂", bigoplus: "⨁", bigotimes: "⨂" };
+    const TEX_FUNCS = new Set([
+      "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+      "sinh", "cosh", "tanh", "exp", "log", "ln", "lg", "det", "dim", "ker",
+      "deg", "gcd", "lcm", "hom", "min", "max", "sup", "inf", "lim", "limsup",
+      "liminf", "arg", "argmax", "argmin", "softmax", "sigmoid", "ReLU", "Pr",
+      "mod", "bmod", "pmod", "sgn", "tr", "rank", "diag",
+    ]);
+    const TEX_BB = { R: "ℝ", N: "ℕ", Z: "ℤ", Q: "ℚ", C: "ℂ", E: "𝔼", P: "ℙ", F: "𝔽", H: "ℍ", K: "𝕂" };
+    const TEX_CAL = {
+      A: "𝒜", B: "ℬ", C: "𝒞", D: "𝒟", E: "ℰ", F: "ℱ", G: "𝒢", H: "ℋ", I: "ℐ",
+      J: "𝒥", K: "𝒦", L: "ℒ", M: "ℳ", N: "𝒩", O: "𝒪", P: "𝒫", Q: "𝒬", R: "ℛ",
+      S: "𝒮", T: "𝒯", U: "𝒰", V: "𝒱", W: "𝒲", X: "𝒳", Y: "𝒴", Z: "𝒵",
+    };
+
+    function renderLatex(tex, display = false) {
+      const { html, tag } = renderLatexCore(String(tex || ""), false);
+      if (display) {
+        return `<div class="math-block"><span class="math-body">${html}</span>${tag}</div>`;
+      }
+      return `<span class="math-inline">${html}</span>`;
+    }
+
+    function renderLatexCore(tex, textMode = false) {
+      let pos = 0;
+      const len = tex.length;
+      let tag = "";
+
+      function skipWs() { while (pos < len && /\s/.test(tex[pos])) pos++; }
+      function readCmd() {
+        pos++;
+        if (pos >= len) return "\\";
+        if (!/[A-Za-z]/.test(tex[pos])) return tex[pos++];
+        const start = pos;
+        while (pos < len && /[A-Za-z]/.test(tex[pos])) pos++;
+        return tex.slice(start, pos);
+      }
+      function readGroupRaw() {
+        skipWs();
+        if (pos >= len) return "";
+        if (tex[pos] === "{") {
+          pos++;
+          let depth = 1;
+          const start = pos;
+          while (pos < len && depth > 0) {
+            if (tex[pos] === "\\") { pos += 2; continue; }
+            if (tex[pos] === "{") depth++;
+            else if (tex[pos] === "}") depth--;
+            if (depth > 0) pos++;
+          }
+          const content = tex.slice(start, pos);
+          if (pos < len && tex[pos] === "}") pos++;
+          return content;
+        }
+        if (tex[pos] === "\\") return "\\" + readCmd();
+        return tex[pos++];
+      }
+      function readBracketRaw() {
+        skipWs();
+        if (pos >= len || tex[pos] !== "[") return null;
+        pos++;
+        let depth = 1;
+        const start = pos;
+        while (pos < len && depth > 0) {
+          if (tex[pos] === "\\") { pos += 2; continue; }
+          if (tex[pos] === "[") depth++;
+          else if (tex[pos] === "]") depth--;
+          if (depth > 0) pos++;
+        }
+        const content = tex.slice(start, pos);
+        if (pos < len && tex[pos] === "]") pos++;
+        return content;
+      }
+      function sub(s, tm = false) {
+        const r = renderLatexCore(s, tm);
+        if (r.tag) tag = r.tag;
+        return r.html;
+      }
+      function parseAtom(tm) {
+        skipWs();
+        if (pos >= len) return "";
+        const ch = tex[pos];
+        if (ch === "{") return sub(readGroupRaw(), tm);
+        if (ch === "\\") {
+          const cmd = readCmd();
+          if (cmd === "left" || cmd === "right" || cmd === "big" || cmd === "Big" || cmd === "bigg" || cmd === "Bigg") {
+            skipWs();
+            if (pos < len) {
+              if (tex[pos] === ".") { pos++; return ""; }
+              if (tex[pos] === "\\") {
+                const d = readCmd();
+                return esc(TEX_SYMBOLS[d] !== undefined ? TEX_SYMBOLS[d] : d);
+              }
+              return esc(tex[pos++]);
             }
-            return `<a class="cite" href="${esc(src.url)}" target="_blank" rel="noopener" title="${tip}">[${idx}]</a>`;
-          })
-          .join("");
-      });
+            return "";
+          }
+          if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+            return `<span class="math-frac"><span class="math-num">${sub(readGroupRaw(), false)}</span><span class="math-den">${sub(readGroupRaw(), false)}</span></span>`;
+          }
+          if (cmd === "sqrt") {
+            const root = readBracketRaw();
+            const body = sub(readGroupRaw(), false);
+            return `${root !== null ? `<sup>${sub(root, false)}</sup>` : ""}√<span class="math-sqrt">${body}</span>`;
+          }
+          if (cmd === "stackrel" || cmd === "overset") {
+            return `<span class="math-stack"><span class="math-stack-top">${sub(readGroupRaw(), false)}</span><span>${sub(readGroupRaw(), false)}</span></span>`;
+          }
+          if (cmd === "underset") {
+            return `<span class="math-stack"><span>${sub(readGroupRaw(), false)}</span><span class="math-stack-bot">${sub(readGroupRaw(), false)}</span></span>`;
+          }
+          if (cmd === "text" || cmd === "textrm" || cmd === "mathrm" || cmd === "operatorname" || cmd === "mathsf") {
+            return `<span class="math-rm">${esc(readGroupRaw())}</span>`;
+          }
+          if (cmd === "texttt") return `<code>${esc(readGroupRaw())}</code>`;
+          if (cmd === "mathbf" || cmd === "boldsymbol" || cmd === "bm") {
+            return `<span class="math-bf">${sub(readGroupRaw(), true)}</span>`;
+          }
+          if (cmd === "mathit") return `<span class="math-var">${sub(readGroupRaw(), true)}</span>`;
+          if (cmd === "mathbb") {
+            const raw = readGroupRaw();
+            return `<span class="math-rm">${esc([...raw].map((c) => TEX_BB[c] || c).join(""))}</span>`;
+          }
+          if (cmd === "mathcal") {
+            const raw = readGroupRaw();
+            return `<span class="math-cal">${esc([...raw].map((c) => TEX_CAL[c] || c).join(""))}</span>`;
+          }
+          if (cmd === "overline" || cmd === "bar") return `<span class="math-overline">${sub(readGroupRaw(), false)}</span>`;
+          if (cmd === "hat") return `${sub(readGroupRaw(), false)}\u0302`;
+          if (cmd === "tilde") return `${sub(readGroupRaw(), false)}\u0303`;
+          if (cmd === "vec") return `${sub(readGroupRaw(), false)}\u20D7`;
+          if (cmd === "dot") return `${sub(readGroupRaw(), false)}\u0307`;
+          if (cmd === "ddot") return `${sub(readGroupRaw(), false)}\u0308`;
+          if (cmd === "tag") {
+            tag = `<span class="math-tag">(${esc(readGroupRaw())})</span>`;
+            return "";
+          }
+          if (cmd === "\\") return "<br/>";
+          if (TEX_BIGOPS[cmd]) return `<span class="math-bigop">${TEX_BIGOPS[cmd]}</span>`;
+          if (TEX_FUNCS.has(cmd)) return `<span class="math-rm">${esc(cmd)}</span>`;
+          if (TEX_SYMBOLS[cmd] !== undefined) return esc(TEX_SYMBOLS[cmd]);
+          return `<span class="math-rm">${esc(cmd)}</span>`;
+        }
+        pos++;
+        if (ch === "-") return "−";
+        if (ch === "~") return "\u00A0";
+        if (!tm && /[A-Za-z]/.test(ch)) return `<span class="math-var">${esc(ch)}</span>`;
+        return esc(ch);
+      }
+
+      const parts = [];
+      while (pos < len) {
+        skipWs();
+        if (pos >= len) break;
+        if (tex[pos] === "^" || tex[pos] === "_") {
+          const kind = tex[pos++];
+          const arg = sub(readGroupRaw(), false);
+          parts.push(kind === "^" ? `<sup>${arg}</sup>` : `<sub>${arg}</sub>`);
+          continue;
+        }
+        const base = parseAtom(textMode);
+        let sup = null, subArg = null;
+        while (true) {
+          const p0 = pos;
+          skipWs();
+          if (pos < len && tex[pos] === "^" && sup === null) { pos++; sup = sub(readGroupRaw(), false); }
+          else if (pos < len && tex[pos] === "_" && subArg === null) { pos++; subArg = sub(readGroupRaw(), false); }
+          else { pos = p0; break; }
+        }
+        if (sup !== null && subArg !== null) {
+          parts.push(`${base}<span class="math-subsup"><span>${sup}</span><span>${subArg}</span></span>`);
+        } else if (sup !== null) {
+          parts.push(`${base}<sup>${sup}</sup>`);
+        } else if (subArg !== null) {
+          parts.push(`${base}<sub>${subArg}</sub>`);
+        } else {
+          parts.push(base);
+        }
+      }
+      return { html: parts.join(""), tag };
+    }
+
+    // ---- Placeholder-isolated inline Markdown + LaTeX parser ----
+    function extractInlineMath(s, stash) {
+      let out = "";
+      let i = 0;
+      const n = s.length;
+      while (i < n) {
+        // Escaped dollar \$ stays literal for later escape handling
+        if (s[i] === "\\" && i + 1 < n && s[i + 1] === "$") {
+          out += "\\$";
+          i += 2;
+          continue;
+        }
+        // \( ... \) inline LaTeX
+        if (s[i] === "\\" && s[i + 1] === "(") {
+          const end = s.indexOf("\\)", i + 2);
+          if (end !== -1 && !s.slice(i + 2, end).includes("\u0000")) {
+            out += stash(renderLatex(s.slice(i + 2, end), false));
+            i = end + 2;
+            continue;
+          }
+        }
+        // \[ ... \] display LaTeX inside a line
+        if (s[i] === "\\" && s[i + 1] === "[") {
+          const end = s.indexOf("\\]", i + 2);
+          if (end !== -1 && !s.slice(i + 2, end).includes("\u0000")) {
+            out += stash(renderLatex(s.slice(i + 2, end), true));
+            i = end + 2;
+            continue;
+          }
+        }
+        // $$ ... $$ inline/single-line display math
+        if (s[i] === "$" && s[i + 1] === "$") {
+          const end = s.indexOf("$$", i + 2);
+          if (end !== -1 && end > i + 2 && !s.slice(i + 2, end).includes("\u0000")) {
+            out += stash(renderLatex(s.slice(i + 2, end), true));
+            i = end + 2;
+            continue;
+          }
+        }
+        // $ ... $ inline math (with currency guard)
+        if (s[i] === "$" && s[i + 1] !== "$") {
+          const next = s[i + 1];
+          // Opening $ cannot be followed by whitespace or end-of-string
+          if (next && !/\s/.test(next)) {
+            let j = i + 1;
+            let found = -1;
+            while (j < n) {
+              if (s[j] === "\u0000") break;
+              if (s[j] === "\\") { j += 2; continue; }
+              if (s[j] === "$") {
+                // Closing $ cannot be preceded by whitespace, cannot be $$, and cannot be followed by a digit (currency like $5 and $10)
+                const prev = s[j - 1];
+                const after = s[j + 1];
+                if (!/\s/.test(prev) && after !== "$" && !(after && /\d/.test(after))) {
+                  found = j;
+                  break;
+                }
+              }
+              j++;
+            }
+            if (found !== -1) {
+              const body = s.slice(i + 1, found);
+              out += stash(renderLatex(body, false));
+              i = found + 1;
+              continue;
+            }
+          }
+        }
+        out += s[i++];
+      }
       return out;
     }
 
+    function extractLinks(s, stash, allowLinks, sharedSlots) {
+      if (!allowLinks) return s;
+      let out = "";
+      let i = 0;
+      const n = s.length;
+      while (i < n) {
+        if (s[i] === "[" && (i === 0 || s[i - 1] !== "\\")) {
+          // Find matching ]
+          let j = i + 1;
+          let depth = 1;
+          while (j < n && depth > 0) {
+            if (s[j] === "\\") { j += 2; continue; }
+            if (s[j] === "[") depth++;
+            else if (s[j] === "]") depth--;
+            if (depth > 0) j++;
+          }
+          if (depth === 0 && j + 1 < n && s[j + 1] === "(") {
+            const label = s.slice(i + 1, j);
+            let k = j + 2;
+            let pDepth = 1;
+            while (k < n && pDepth > 0) {
+              if (s[k] === "\\") { k += 2; continue; }
+              if (s[k] === "(") pDepth++;
+              else if (s[k] === ")") pDepth--;
+              if (pDepth > 0) k++;
+            }
+            if (pDepth === 0) {
+              const url = s.slice(j + 2, k).trim();
+              if (/^https?:\/\/\S+$/i.test(url) && !url.includes("\u0000")) {
+                out += stash(`<a href="${esc(url)}" target="_blank" rel="noopener">${inlineMd(label, false, sharedSlots)}</a>`);
+                i = k + 1;
+                continue;
+              }
+            }
+          }
+        }
+        out += s[i++];
+      }
+      return out;
+    }
+
+    function inlineMd(raw, allowLinks = true, sharedSlots = null) {
+      const isTop = sharedSlots === null;
+      const slots = sharedSlots || [];
+      const stash = (html) => {
+        const idx = slots.length;
+        slots.push(html);
+        return `\u0000S${idx}\u0000`;
+      };
+
+      // Strip any raw NUL bytes from input so placeholders cannot collide
+      let s = isTop ? String(raw).replace(/\u0000/g, "") : String(raw);
+
+      // 1. Inline code spans (supports ``...`` and `...`)
+      s = s.replace(/(``+)([\s\S]*?)\1|`([^`\n]+)`/g, (_, multi, mBody, sBody) => {
+        const content = multi ? mBody.replace(/^ | $/g, "") : sBody;
+        return stash(`<code>${esc(content)}</code>`);
+      });
+
+      // 2. Inline math ($...$, $$...$$, \(...\), \[...\])
+      s = extractInlineMath(s, stash);
+
+      // 3. Markdown links [label](https://...) with balanced parens
+      s = extractLinks(s, stash, allowLinks, slots);
+
+      // 4. Backslash escapes (\*, \$, \_, \[, \], \`, \\, \~, \|)
+      s = s.replace(/\\([\\`*_{}[\]()#+\-.!~$|])/g, (_, ch) => stash(esc(ch)));
+
+      // 5. HTML-escape all remaining plain text
+      s = esc(s);
+
+      // 6. Emphasis & strikethrough
+      s = s
+        .replace(/\*\*\*([^*\n]+?)\*\*\*/g, "<strong><em>$1</em></strong>")
+        .replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^\w])__([^_\n]+?)__(?=[^\w]|$)/g, "$1<strong>$2</strong>")
+        .replace(/\*([^*\n]+?)\*/g, "<em>$1</em>")
+        .replace(/(^|[^\w])_([^_\n]+?)_(?=[^\w]|$)/g, "$1<em>$2</em>")
+        .replace(/~~([^~\n]+?)~~/g, "<del>$1</del>");
+
+      // 7. Inline [1] or [1, 2] citations into clickable source badges
+      if (allowLinks) {
+        s = s.replace(/\[(\d+(?:\s*,\s*\d+)*)\](?!\()/g, (match, nums) => {
+          return nums
+            .split(",")
+            .map((part) => {
+              const idx = parseInt(part.trim(), 10);
+              const src = currentSources[idx];
+              if (!src) return `[${idx}]`;
+              const tip = esc(`${src.title} — ${src.url}`);
+              if (src.origin === "local") {
+                return `<a class="cite" href="#" data-cite="${idx}" title="${tip}">[${idx}]</a>`;
+              }
+              return `<a class="cite" href="${esc(src.url)}" target="_blank" rel="noopener" title="${tip}">[${idx}]</a>`;
+            })
+            .join("");
+        });
+      }
+
+      // 8. Restore stashed HTML at top level only (may be nested from link labels)
+      if (isTop) {
+        let prev;
+        do {
+          prev = s;
+          s = s.replace(/\u0000S(\d+)\u0000/g, (_, idx) => slots[Number(idx)]);
+        } while (s !== prev);
+      }
+      return s;
+    }
+
+    function splitTableRow(row) {
+      let s = row.trim();
+      if (s.startsWith("|")) s = s.slice(1);
+      if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+      const cells = [];
+      let cur = "";
+      let inCode = false;
+      let inMath = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === "\\" && i + 1 < s.length) {
+          if (s[i + 1] === "|" && !inCode && !inMath) {
+            cur += "|";
+            i++;
+            continue;
+          }
+          cur += ch + s[i + 1];
+          i++;
+          continue;
+        }
+        if (ch === "`" && !inMath) { inCode = !inCode; cur += ch; continue; }
+        if (ch === "$" && !inCode) { inMath = !inMath; cur += ch; continue; }
+        if (ch === "|" && !inCode && !inMath) {
+          cells.push(cur.trim());
+          cur = "";
+          continue;
+        }
+        cur += ch;
+      }
+      cells.push(cur.trim());
+      return cells;
+    }
+
+    function isTableSep(line) {
+      const t = line.trim();
+      if (!t.includes("|") && !t.includes("-")) return false;
+      const cells = splitTableRow(t);
+      return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+    }
+
+    function isListLine(line) {
+      return /^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/.exec(line);
+    }
+
+    function isBlockStart(lines, idx) {
+      const line = lines[idx];
+      const t = line.trim();
+      if (!t) return true;
+      if (/^ {0,3}(```|~~~)/.test(line)) return true;
+      if (/^ {0,3}(\$\$|\\\[)/.test(line)) return true;
+      if (/^ {0,3}#{1,6}\s+/.test(line)) return true;
+      if (/^ {0,3}(?:---+|\*\*\*+|___+)\s*$/.test(line)) return true;
+      if (/^ {0,3}>\s?/.test(line)) return true;
+      if (isListLine(line)) return true;
+      if (t.includes("|") && idx + 1 < lines.length && isTableSep(lines[idx + 1])) return true;
+      return false;
+    }
+
     function renderMarkdown(md) {
-      const lines = esc(md).split(/\r?\n/);
+      const lines = String(md || "").replace(/\u0000/g, "").split(/\r?\n/);
       const out = [];
       let i = 0;
+
       while (i < lines.length) {
         const line = lines[i];
-        if (line.trim().startsWith("```")) {
+        const trimmed = line.trim();
+
+        // 1. Fenced code block (``` or ~~~)
+        const fenceM = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (fenceM) {
+          const fenceChar = fenceM[1][0];
+          const fenceLen = fenceM[1].length;
+          const lang = fenceM[2].trim().split(/\s+/)[0];
+          const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
           const code = [];
           i++;
-          while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          while (i < lines.length && !closeRe.test(lines[i])) {
             code.push(lines[i++]);
           }
+          if (i < lines.length) i++;
+          const cls = lang ? ` class="lang-${esc(lang)}"` : "";
+          out.push(`<pre><code${cls}>${esc(code.join("\n"))}</code></pre>`);
+          continue;
+        }
+
+        // 2. Display math block: $$ ... $$ or \[ ... \]
+        if (/^ {0,3}\$\$/.test(line)) {
+          const rest = line.replace(/^ {0,3}\$\$/, "");
+          const sameLineEnd = rest.indexOf("$$");
+          if (sameLineEnd !== -1 && rest.slice(sameLineEnd + 2).trim() === "") {
+            out.push(renderLatex(rest.slice(0, sameLineEnd).trim(), true));
+            i++;
+            continue;
+          }
+          const body = [];
+          if (rest.trim()) body.push(rest);
           i++;
-          out.push(`<pre><code>${code.join("\n")}</code></pre>`);
-        } else if (/^\s*---+\s*$/.test(line)) {
+          while (i < lines.length) {
+            const endIdx = lines[i].indexOf("$$");
+            if (endIdx !== -1) {
+              const before = lines[i].slice(0, endIdx);
+              if (before.trim()) body.push(before);
+              i++;
+              break;
+            }
+            body.push(lines[i++]);
+          }
+          out.push(renderLatex(body.join("\n").trim(), true));
+          continue;
+        }
+        if (/^ {0,3}\\\[/.test(line)) {
+          const rest = line.replace(/^ {0,3}\\\[/, "");
+          const sameLineEnd = rest.indexOf("\\]");
+          if (sameLineEnd !== -1 && rest.slice(sameLineEnd + 2).trim() === "") {
+            out.push(renderLatex(rest.slice(0, sameLineEnd).trim(), true));
+            i++;
+            continue;
+          }
+          const body = [];
+          if (rest.trim()) body.push(rest);
+          i++;
+          while (i < lines.length) {
+            const endIdx = lines[i].indexOf("\\]");
+            if (endIdx !== -1) {
+              const before = lines[i].slice(0, endIdx);
+              if (before.trim()) body.push(before);
+              i++;
+              break;
+            }
+            body.push(lines[i++]);
+          }
+          out.push(renderLatex(body.join("\n").trim(), true));
+          continue;
+        }
+
+        // 3. Horizontal rule
+        if (/^ {0,3}(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
           out.push("<hr/>");
           i++;
-        } else if (/^### /.test(line)) {
-          out.push(`<h3>${inlineMd(line.slice(4))}</h3>`);
+          continue;
+        }
+
+        // 4. Headings h1..h6
+        const hM = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
+        if (hM) {
+          const lvl = hM[1].length;
+          const text = hM[2].replace(/\s+#+\s*$/, "");
+          out.push(`<h${lvl}>${inlineMd(text)}</h${lvl}>`);
           i++;
-        } else if (/^## /.test(line)) {
-          out.push(`<h2>${inlineMd(line.slice(3))}</h2>`);
-          i++;
-        } else if (/^# /.test(line)) {
-          out.push(`<h1>${inlineMd(line.slice(2))}</h1>`);
-          i++;
-        } else if (line.trim().startsWith("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
-          const splitRow = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
-          const headers = splitRow(line);
+          continue;
+        }
+
+        // 5. Blockquote
+        if (/^ {0,3}>\s?/.test(line)) {
+          const bqLines = [];
+          while (i < lines.length && /^ {0,3}>\s?/.test(lines[i])) {
+            bqLines.push(lines[i++].replace(/^ {0,3}>\s?/, ""));
+          }
+          out.push(`<blockquote>${renderMarkdown(bqLines.join("\n"))}</blockquote>`);
+          continue;
+        }
+
+        // 6. Table
+        if (trimmed.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+          const headers = splitTableRow(line);
+          const aligns = splitTableRow(lines[i + 1]).map((c) => {
+            if (c.startsWith(":") && c.endsWith(":")) return "center";
+            if (c.endsWith(":")) return "right";
+            return "left";
+          });
           i += 2;
           const rows = [];
-          while (i < lines.length && lines[i].trim().startsWith("|")) {
-            rows.push(splitRow(lines[i++]));
+          while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
+            rows.push(splitTableRow(lines[i++]));
           }
-          const thead = `<thead><tr>${headers.map((h) => `<th>${inlineMd(h)}</th>`).join("")}</tr></thead>`;
-          const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inlineMd(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+          const thead = `<thead><tr>${headers.map((h, ci) => `<th style="text-align:${aligns[ci] || "left"}">${inlineMd(h)}</th>`).join("")}</tr></thead>`;
+          const tbody = `<tbody>${rows.map((r) => `<tr>${headers.map((_, ci) => `<td style="text-align:${aligns[ci] || "left"}">${inlineMd(r[ci] || "")}</td>`).join("")}</tr>`).join("")}</tbody>`;
           out.push(`<table>${thead}${tbody}</table>`);
-        } else if (/^\s*[-*] /.test(line)) {
-          const items = [];
-          while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
-            items.push(`<li>${inlineMd(lines[i++].replace(/^\s*[-*] /, ""))}</li>`);
-          }
-          out.push(`<ul>${items.join("")}</ul>`);
-        } else if (line.trim() === "") {
-          i++;
-        } else {
-          const para = [];
-          do {
-            para.push(inlineMd(lines[i++]));
-          } while (
-            i < lines.length &&
-            lines[i].trim() !== "" &&
-            !/^(#{1,3} |\s*[-*] |\s*---+\s*$|\s*```|\s*\|)/.test(lines[i])
-          );
-          out.push(`<p>${para.join("<br/>")}</p>`);
+          continue;
         }
+
+        // 7. Nested ordered / unordered lists (with indented continuation & display math)
+        const lm = isListLine(line);
+        if (lm) {
+          const parseList = (baseIndent, listTag) => {
+            const items = [];
+            while (i < lines.length) {
+              const m = isListLine(lines[i]);
+              if (!m) break;
+              const indent = m[1].replace(/\t/g, "    ").length;
+              const tag = m[3] ? "ol" : "ul";
+              if (indent < baseIndent) break;
+              if (indent === baseIndent && tag !== listTag) break;
+              if (indent > baseIndent) {
+                // Nested sub-list attached to previous item
+                const subHtml = parseList(indent, tag);
+                if (items.length > 0) items[items.length - 1] += subHtml;
+                else items.push(subHtml);
+                continue;
+              }
+              let itemHtml = inlineMd(m[4]);
+              i++;
+              // Consume indented continuation lines (paragraphs or $$...$$ inside list items)
+              while (i < lines.length) {
+                if (lines[i].trim() === "") break;
+                const nextM = isListLine(lines[i]);
+                if (nextM) {
+                  const nextIndent = nextM[1].replace(/\t/g, "    ").length;
+                  if (nextIndent > baseIndent) {
+                    itemHtml += parseList(nextIndent, nextM[3] ? "ol" : "ul");
+                    continue;
+                  }
+                  break;
+                }
+                const contIndent = lines[i].match(/^(\s*)/)[1].replace(/\t/g, "    ").length;
+                if (contIndent <= baseIndent) break;
+                const contTrim = lines[i].trim();
+                if (contTrim.startsWith("$$")) {
+                  const rest = contTrim.slice(2);
+                  const endIdx = rest.indexOf("$$");
+                  if (endIdx !== -1 && rest.slice(endIdx + 2).trim() === "") {
+                    itemHtml += renderLatex(rest.slice(0, endIdx).trim(), true);
+                    i++;
+                  } else {
+                    const mBody = [];
+                    if (rest.trim()) mBody.push(rest);
+                    i++;
+                    while (i < lines.length) {
+                      const e2 = lines[i].indexOf("$$");
+                      if (e2 !== -1) {
+                        if (lines[i].slice(0, e2).trim()) mBody.push(lines[i].slice(0, e2));
+                        i++;
+                        break;
+                      }
+                      mBody.push(lines[i++]);
+                    }
+                    itemHtml += renderLatex(mBody.join("\n").trim(), true);
+                  }
+                } else {
+                  itemHtml += `<br/>${inlineMd(contTrim)}`;
+                  i++;
+                }
+              }
+              items.push(`<li>${itemHtml}</li>`);
+            }
+            return `<${listTag}>${items.join("")}</${listTag}>`;
+          };
+          const baseIndent = lm[1].replace(/\t/g, "    ").length;
+          out.push(parseList(baseIndent, lm[3] ? "ol" : "ul"));
+          continue;
+        }
+
+        // 8. Blank line
+        if (trimmed === "") {
+          i++;
+          continue;
+        }
+
+        // 9. Paragraph
+        const para = [];
+        do {
+          para.push(inlineMd(lines[i++]));
+        } while (i < lines.length && !isBlockStart(lines, i));
+        out.push(`<p>${para.join("<br/>")}</p>`);
       }
+
       return out.join("\n");
     }
 
